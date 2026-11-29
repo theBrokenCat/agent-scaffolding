@@ -67,5 +67,9 @@ require 'No encadenes parches de tiempos' "$policies"
 require '`persistence=true`' "$policies"
 require '`fast` para refrescos cotidianos' "$policies"
 require 'agents/README.md#trabajo-multisesion' "$agents"
+require 'avisa al usuario (sin' "$policies"
+require 'worktrees de investigacion, chats sueltos o subagentes' "$policies"
+require 'concurrencia de suites pesadas' "$policies"
+require 'apunta cada' "$policies"
 
 printf '%s\n' 'ok - global contract'

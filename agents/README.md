@@ -85,6 +85,10 @@ compatible disponible, declara la limitacion; no inventes un alias.
   (`readers <= 8 - writers`). El limite superior es el del host
   (`max_concurrent_threads_per_session = 8`), no una cifra aspiracional: si el
   host expone menos, manda el host.
+- Concurrencia de pruebas pesadas: **como maximo 1-2 suites completas/pesadas
+  simultaneas** en la misma maquina local, aunque haya mas agentes activos.
+  Prioriza pruebas acotadas o un smoke representativo antes de lanzar la suite
+  completa.
 - Un lote grande no es gratis. Usa el presupuesto solo mientras cada agente
   adicional tenga un scope real e independiente; por debajo de eso, secuencial.
 - No existe delegacion anidada.
@@ -120,11 +124,11 @@ el worker para y devuelve el conflicto; no integra por su cuenta.
 Estas reglas son parte del contrato, no una skill aparte. El registro solo
 apunta a esta seccion.
 
-### Codex: lote, fork y espera
+### Codex: lote y fork
 
-Mecanica de `spawn_agent`/`wait_agent`; en Claude, [su seccion](#claude-agent). Las reglas de
-modelo observado (FALLO), presupuesto de espera y timeouts valen para ambos hosts; no traslades
-estas herramientas a un host que no las tiene.
+Mecanica de `spawn_agent`; en Claude, [su seccion](#claude-agent). La regla de
+modelo observado (FALLO) vale para ambos hosts; no traslades estas herramientas
+a un host que no las tiene.
 
 - **Spawnea todo el lote independiente antes de la primera espera.** Un worker
   lanzado despues de empezar a esperar serializa el lote y desperdicia el
@@ -143,21 +147,6 @@ estas herramientas a un host que no las tiene.
   ignora. Por eso cada rol se materializa en dos archivos, uno por estado, y
   escalar significa despachar `<rol>-<estado escalado>`.
 - Modelo observado distinto del alias es **FALLO**, no una variante aceptable.
-- `wait_agent` **no** es un wait-for-all atomico: despierta por evento o por
-  timeout, y puede despertar sin que el conjunto esperado haya terminado.
-- Bucle correcto: espera con bounds **largos**, procesa los eventos recibidos,
-  retira del conjunto esperado los agentes terminales y vuelve a esperar. No
-  re-emitas esperas cortas ni generes razonamiento nuevo cuando el estado no ha
-  cambiado; un despertar sin cambio de estado se responde volviendo a esperar.
-- El presupuesto de espera es tiempo, no numero de despertares. Agotarlo activa
-  el SLA de reviewer o un STOP, no una ronda de esperas mas cortas.
-- Un timeout de espera no demuestra fallo del worker. Respeta los bounds del
-  host y comunica transiciones, resultados o bloqueos, no mensajes sin novedades.
-- Tras un despertar sin cambios, no sondees a la vez mensajes, archivos, logs y
-  estado del mismo worker. Usa el evento o el artefacto de entrega acordado; haz
-  una comprobacion adicional solo por un indicio concreto, deadline o gate.
-  Si el host exige actualizaciones periodicas, cumplelas brevemente sin repetir
-  verificaciones ni convertir cada espera en un checkpoint.
 - Tras la sesion, `scripts/routing-check` lista el modelo y effort con que corrio
   cada subagente frente a su ficha, y si fue forkeado.
 
@@ -234,13 +223,15 @@ Conserva solo lo necesario para continuar:
 | Estado y dependencias | Que esta pendiente, bloqueado, en revision o aceptado; IDs de dependencias y decisiones abiertas. |
 | Propiedad | Responsable, paths asignados y autoridad concedida. |
 | Checkout | Worktree/rama, SHA base y actual; cambios sin commit que deben preservarse. |
-| Evidencia | Comandos y resultados, SHA revisado, hallazgos pendientes y enlaces a artefactos. |
+| Evidencia | Comandos/seleccion, SHA y estado del diff, entorno, resultado y duracion; hallazgos pendientes y enlaces a artefactos. |
 | Siguiente accion | Paso o comando concreto, bloqueo y condicion de STOP. |
 | Delegacion | Motivo, sesion reutilizada/nueva, alias y modelo/effort observado; si no es observable, declaralo. |
 | Aceptacion | Snapshot revisado, veredicto independiente y resultado aceptado; consumo disponible del lead, workers y reviewers. |
 
-Relaciona las verificaciones con snapshot (incluido diff y archivos nuevos),
-comando y entorno, distinguiendo focal, regresion y revision independiente.
+Relaciona cada verificacion reutilizable con su huella minima (`SHA` + estado
+del diff/archivos nuevos, comando/seleccion, entorno, resultado y duracion),
+distinguiendo focal, regresion y revision independiente, para que otros hilos o
+sesiones sobre el mismo estado no repitan suites costosas ya verificadas.
 Una repeticion debe responder a un cambio, fallo o gate concreto; no reutilices
 resultados incompatibles. No afirmes ahorro economico si falta consumo de alguna
 parte; tokens cacheados o tiempo de espera no son por si solos coste facturado.
