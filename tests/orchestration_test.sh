@@ -66,15 +66,16 @@ require 'diagnostico del lead' policies/README.md
 require 'Reorganizar no reinicia limites' policies/README.md
 require 'Actualiza **primero** la cabecera' agents/README.md
 require 'no corrige una cabecera obsoleta' agents/README.md
-require 'no sondees a la vez mensajes, archivos, logs' agents/README.md
-require 'Si el host exige actualizaciones periodicas' agents/README.md
+require '1-2 suites completas/pesadas' agents/README.md
+require 'huella minima' agents/README.md
+refute 'no sondees a la vez mensajes, archivos, logs' agents/README.md
+refute 'no** es un wait-for-all atomico' agents/README.md
 require '../agents/README.md#orquestacion' policies/README.md
 require '../AGENTS.md#5-git-github-y-limites' policies/README.md
 
 # Orchestration lives in the contract; it is not a separate skill or registry.
 require '## Orquestacion' agents/README.md
 require 'antes de la primera espera' agents/README.md
-require 'no** es un wait-for-all atomico' agents/README.md
 require 'snapshot congelado' agents/README.md
 require 'Nunca forkees los turnos del padre' agents/README.md
 require 'Pasa siempre `fork_turns: "none"`' agents/README.md

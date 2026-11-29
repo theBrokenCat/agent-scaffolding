@@ -96,6 +96,11 @@ Los workers no necesitan este procedimiento salvo encargo Git explicito.
    todavia pidan una aprobacion ya concedida. El cierre documental no autoriza
    otro commit ni una escritura en Outline por parte del orquestador.
 
+Para worktrees de investigacion, chats sueltos o subagentes que no acaben en PR
+mergeada: al cerrar la tarea, retira los worktrees limpios (sin cambios sin
+commit ni commits sin integrar) con `git worktree remove` y poda metadatos
+obsoletos; nunca borres un worktree con trabajo pendiente sin confirmacion.
+
 Las restricciones propias de GitHub,
 bootstrap, rulesets, auto-merge y checks estan en [.github/WORKFLOW.md](../.github/WORKFLOW.md).
 No cambies configuracion remota ni publiques fuera de la autoridad ya concedida.
@@ -128,8 +133,11 @@ Una implementacion autorizada incluye preparar dependencias en su worktree
 aislado con el lockfile existente y el comando reproducible del proyecto
 (por ejemplo, `npm ci`), salvo restriccion explicita. Comprueba primero runtime,
 herramientas, espacio y ejecutables locales; no lances toda la suite para
-descubrir que el entorno no esta preparado. Verifica que lockfile y archivos
-versionados no cambian; cualquier cambio inesperado requiere diagnostico.
+descubrir que el entorno no esta preparado. Si el espacio libre en disco es bajo
+antes de crear un worktree o lanzar una suite pesada, avisa al usuario (sin
+aplicar STOP salvo que la ejecucion falle por falta de espacio). Verifica que
+lockfile y archivos versionados no cambian; cualquier cambio inesperado requiere
+diagnostico.
 
 Preparar dependencias no autoriza nuevas versiones, llamadas facturables ni
 ejecucion contra aplicaciones. Si el entorno no puede prepararse, informa
@@ -297,11 +305,17 @@ No encadenes parches de tiempos ni suites completas por cada sintoma aislado.
 ## Verificacion y cierre
 
 Aplica [verificacion y STOP](../AGENTS.md#6-verificacion-y-stop). Define los checks
-por cambios y riesgo; conserva los gates explicitos de cada proyecto. Un resultado
-es reutilizable si codigo, configuracion y entorno relevantes no han cambiado.
-No ejecutes de nuevo un test ya incluido en una suite verificada sobre ese estado.
-Repite o amplia por nuevos cambios, fallos o dudas concretas. Declara checks
-omitidos y riesgo residual; el lead verifica despues de integrar. El
+por cambios y riesgo; conserva los gates explicitos de cada proyecto. Respeta el
+limite local de concurrencia de suites pesadas
+([mecanismos y limites](../agents/README.md#mecanismos-y-limites)) y prioriza
+pruebas acotadas o smoke antes de la suite completa. Un resultado es reutilizable
+si codigo, configuracion y entorno relevantes no han cambiado: apunta cada
+verificacion costosa en el [registro de tarea](../agents/README.md#trabajo-multisesion)
+con su `SHA` (y estado del diff), comando/seleccion, entorno, resultado y
+duracion para que otros hilos puedan reutilizarla. No ejecutes de nuevo un test
+ya incluido en una suite verificada sobre ese estado. Repite o amplia por nuevos
+cambios, fallos o dudas concretas. Declara checks omitidos y riesgo residual; el
+lead verifica despues de integrar. El
 [retorno comun](../agents/README.md#envelope-de-retorno) distingue terminar una
 revision de aprobarla. CI desactivada, review parcial y falta de evidencia nunca
 satisfacen un gate de revision independiente.
