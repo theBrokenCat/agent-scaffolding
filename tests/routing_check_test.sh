@@ -88,6 +88,8 @@ child custom someone-else no luna high
 run || fail 'an unknown role must not fail'
 grep -q '^UNKNOWN	someone-else' "$tmpdir/out" || fail 'the unknown role is not reported'
 
+grep -q '1 unknown' "$tmpdir/err" || fail 'unknown coverage omitted from summary'
+
 # The window excludes older days.
 old=$tmpdir/sessions/2000/01/01; mkdir -p "$old"
 cp "$sessions/ok.jsonl" "$old/old.jsonl"

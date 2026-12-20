@@ -23,8 +23,10 @@ concreta para esa accion.
 
 ## Issues y milestones
 
-- Todo cambio parte de un issue: crealo o enlazalo antes de ramificar. La rama es
-  `feat/<n>-slug` (n = numero del issue) y la PR lo cierra con `Closes #<n>`.
+- En el flujo GitHub crea o enlaza el issue del cambio. Conserva la rama de
+  tarea existente del host si es adecuada. Para ramas nuevas usa `feat/<n>-slug`
+  salvo convencion local. La PR cierra el issue con `Closes #<n>`. Las consultas
+  y el trabajo `local-only` quedan fuera de este flujo.
 - El titulo del issue describe el resultado buscado, no la tarea mecanica; el
   cuerpo fija objetivo, alcance y decisiones ya tomadas.
 - Usa milestones para agrupar los issues de una misma entrega o release y seguir
