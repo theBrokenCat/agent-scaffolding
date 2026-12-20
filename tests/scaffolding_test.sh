@@ -253,19 +253,46 @@ if agent_check doctor > "$tmpdir/report"; then fail 'stale render passed'; fi
 grep -q 'OUTDATED codex-explorer' "$tmpdir/report" || fail 'outdated role not named'
 cp "$defs/explorer.toml" "$tmpdir/before"
 # Simulate failure after a previous publication and after backing up this file.
-mkdir "$tmpdir/ln-shim"
-real_ln=$(command -v ln)
-cat > "$tmpdir/ln-shim/ln" <<'EOF'
+shim=$tmpdir/repair-shim
+mkdir "$shim"
+export REAL_LINK=$(command -v link) REAL_MV=$(command -v mv)
+cat > "$shim/link" <<'EOF'
 #!/bin/sh
-case $1 in */codex-explorer.new) exit 1 ;; esac
-exec "$REAL_LN" "$@"
+case "$MODE:$1" in
+  fail:*/codex-explorer.new) exit 1 ;;
+  directory:*/codex-explorer.new) mkdir "$2" ;;
+esac
+exec "$REAL_LINK" "$@"
 EOF
-chmod +x "$tmpdir/ln-shim/ln"
-if (export REAL_LN=$real_ln PATH="$tmpdir/ln-shim:$PATH"; agent_check repair --apply) >"$tmpdir/failed" 2>&1; then
-  fail 'publication failure ignored'
-fi
+cat > "$shim/mv" <<'EOF'
+#!/bin/sh
+case "$MODE:$2" in
+  edit:*/codex-explorer.old)
+    echo editor > "$1.tmp"
+    "$REAL_MV" "$1.tmp" "$1" ;;
+esac
+exec "$REAL_MV" "$@"
+EOF
+chmod +x "$shim/link" "$shim/mv"
+interrupted() {
+  if (export MODE="$1" PATH="$shim:$PATH"; agent_check repair --apply) >"$tmpdir/failed" 2>&1; then
+    fail "publication race ignored: $1"
+  fi
+  recovery=$(sed -n 's/^BACKUP //p' "$tmpdir/failed")
+  grep -q test-economy "$defs/explorer-economy.toml" || fail 'partial repair left behind'
+}
+interrupted fail
 cmp "$tmpdir/before" "$defs/explorer.toml" || fail 'interrupted repair lost original'
-grep -q test-economy "$defs/explorer-economy.toml" || fail 'partial repair left behind'
+echo edited >> "$defs/explorer.toml"
+cmp "$tmpdir/before" "$recovery/codex-explorer.old" || fail 'backup shares restored inode'
+cp "$tmpdir/before" "$defs/explorer.toml"
+interrupted edit
+grep -qx editor "$defs/explorer.toml" || fail 'concurrent save lost'
+cp "$tmpdir/before" "$defs/explorer.toml"
+interrupted directory
+rmdir "$defs/explorer.toml" || fail 'published inside unexpected directory'
+cmp "$tmpdir/before" "$recovery/codex-explorer.old" || fail 'original missing in backup'
+cp "$tmpdir/before" "$defs/explorer.toml"
 agent_check repair --apply > "$tmpdir/report"
 backup=$(sed -n 's/^BACKUP //p' "$tmpdir/report")
 cmp "$tmpdir/before" "$backup/codex-explorer.old" || fail 'missing original'

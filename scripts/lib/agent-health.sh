@@ -20,12 +20,20 @@ agent_catalog_matches() (
 agent_repair_rollback() {
   [ -f "$backup/manifest.new" ] || return 0
   while IFS='|' read -r name destination recorded current state; do
-    if [ ! -L "$destination" ] && [ "$destination" -ef "$backup/$name.new" ] &&
-       [ "$(cksum < "$destination")" = "$current" ]; then
-      rm "$destination" || continue
+    # Capture instead of unlinking by name. If an editor won the race,
+    # its actual file takes precedence over the pre-repair version.
+    restore=$backup/$name.old
+    if [ ! -L "$destination" ] && [ "$destination" -ef "$backup/$name.new" ]; then
+      captured=$backup/$name.interrupted
+      mv "$destination" "$captured" || continue
+      if [ -L "$captured" ] || [ ! "$captured" -ef "$backup/$name.new" ] ||
+         [ "$(cksum < "$captured")" != "$current" ]; then
+        restore=$captured
+      fi
     fi
-    if [ -f "$backup/$name.old" ] && [ ! -e "$destination" ] && [ ! -L "$destination" ]; then
-      ln "$backup/$name.old" "$destination" || continue
+    if [ ! -L "$restore" ] && [ -f "$restore" ] && [ ! -e "$destination" ] && [ ! -L "$destination" ]; then
+      cp -p "$restore" "$backup/$name.restore" || continue
+      link "$backup/$name.restore" "$destination" && rm "$backup/$name.restore"
     fi
   done < "$backup/plan"
   echo "STOP repair interrupted; verify $backup" >&2
@@ -78,6 +86,7 @@ agent_health() (
   [ -s "$scratch/plan" ] || { echo 'NOOP repair'; exit 0; }
   [ "$apply" = true ] || { echo 'PLAN repair listed definitions only'; exit 0; }
 
+  command -v link >/dev/null || stop 'repair requires link'
   backup=$(mktemp -d "$SCAFFOLDING_STATE_DIR/repair.$agent_host.XXXXXXXX")
   printf 'BACKUP %s\n' "$backup"
   cp -p "$SCAFFOLDING_MANIFEST" "$backup/manifest"
@@ -93,12 +102,16 @@ agent_health() (
     if [ "$state" = OUTDATED ]; then
       [ ! -L "$destination" ] && [ -f "$destination" ] &&
         [ "$(cksum < "$destination")" = "$recorded" ] || stop "changed during repair: $name"
-      ln "$destination" "$backup/$name.old"
-      rm "$destination"
+      # A save can replace the pathname after the check. Validate the
+      # actual file captured by rename before publishing a replacement.
+      old=$backup/$name.old
+      mv "$destination" "$old"
+      [ ! -L "$old" ] && [ -f "$old" ] &&
+        [ "$(cksum < "$old")" = "$recorded" ] || stop "changed during repair: $name"
     fi
     # Exclusive publication. Never overwrite a file that appeared after planning.
     [ ! -e "$destination" ] && [ ! -L "$destination" ] &&
-      ln "$backup/$name.new" "$destination" || stop "repair interrupted; inspect $backup"
+      link "$backup/$name.new" "$destination" || stop "repair interrupted; inspect $backup"
   done < "$backup/plan"
   cmp -s "$backup/manifest" "$SCAFFOLDING_MANIFEST" || stop "manifest changed; inspect $backup"
   mv "$backup/manifest.new" "$SCAFFOLDING_MANIFEST"

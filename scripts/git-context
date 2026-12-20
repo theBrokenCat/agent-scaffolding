@@ -41,7 +41,7 @@ if not root:
 branch = git("symbolic-ref", "--quiet", "--short", "HEAD", optional=True)
 head = git("rev-parse", "--verify", "HEAD", optional=True)
 context.update(root=root, branch=branch, head=head,
-               dirty=bool(git("status", "--porcelain", "-z")),
+               dirty=bool(git("status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=none")),
                upstream=git("rev-parse", "--symbolic-full-name", "@{upstream}", optional=True))
 if not head:
     finish("local", reason="unborn branch")

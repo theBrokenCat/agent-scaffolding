@@ -50,6 +50,8 @@ git worktree unlock "$tmp/first task"
 git worktree list --porcelain | cmp - "$tmp/list"
 echo pending > pending
 check review --task t3/one --base "$base"
+git config status.showUntrackedFiles no
+check review --task t3/one --base "$base"
 check isolate --task t3/two --base refs/heads/main
 git worktree add -q -b t3/two "$tmp/second" main
 cd "$tmp/second"
