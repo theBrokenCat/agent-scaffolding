@@ -31,7 +31,7 @@ for alias in economy balanced frontier critical; do
   require "\`$alias\`" ROUTER.md
 done
 require 'selecciona dos cosas **del subagente**: su modelo y su reasoning effort' ROUTER.md
-require 'Sol `max`' ROUTER.md
+require 'settings/README.md' ROUTER.md
 require 'settings/schemas/model-map.example.yaml' ROUTER.md
 
 # Profiles is a compatibility index, not a duplicate routing policy.
@@ -40,12 +40,12 @@ require '../policies/README.md' profiles/README.md
 require 'provisional' ROUTER.md
 refute 'dominada en Pareto' ROUTER.md
 refute 'dominada en Pareto' profiles/README.md
-require 'escalon diagnostico' ROUTER.md
+require '`diagnostic`' ROUTER.md
 require 'diagnostic' settings/schemas/model-map.example.yaml
 require 'never a role default' settings/schemas/model-map.example.yaml
 
 # Both escalation gates exist and are stated as semantic, not path-based.
-require '### Gates de escalada a la curva Sol' ROUTER.md
+require '### Escalada de implementacion' ROUTER.md
 require 'Que toca (seam critico)' ROUTER.md
 require 'Razonamiento inseparable' ROUTER.md
 require 'no lances implementers' ROUTER.md
@@ -80,7 +80,7 @@ require 'antes de la primera espera' agents/README.md
 require 'snapshot congelado' agents/README.md
 require 'Nunca forkees los turnos del padre' agents/README.md
 require 'Pasa siempre `fork_turns: "none"`' agents/README.md
-require 'tambien hace fork en codex-cli 0.160.1' agents/README.md
+require 'metadatos' agents/README.md
 require '### Claude: `Agent`' agents/README.md
 require 'no con `Explore` ni `general-purpose`' agents/README.md
 require 'scripts/routing-check' agents/README.md
@@ -92,7 +92,7 @@ require 'agents/README.md#orquestacion' AGENTS.md
 require 'La escalada se despacha por nombre, no por override' agents/README.md
 require 'Los roles canonicos son **cuatro**' agents/README.md
 require 'archivo generado es un estado materializado, no un rol nuevo' agents/README.md
-require 'la definicion del archivo gana' agents/README.md
+require 'selección explícita' agents/README.md
 require 'STOP-early' agents/README.md
 require 'Reset del contrato' agents/README.md
 require 'SLA de reviewer' agents/README.md

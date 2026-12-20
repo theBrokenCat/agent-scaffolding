@@ -2,7 +2,7 @@
 
 # Agent Scaffolding
 
-### Tus agentes trabajan. Tú revisas antes de publicar.
+### Tú eliges hasta dónde llega cada tarea.
 
 Un contrato común para trabajar con **Codex, Claude y Gemini**, mantener el contexto de tus proyectos y delegar cuando aporta valor.
 
@@ -32,10 +32,10 @@ El scaffolding es un conjunto de instrucciones, definiciones de agentes y herram
 flowchart LR
     A[Defines el objetivo] --> B[El agente implementa y verifica]
     B --> C[Prepara los cambios con git add]
-    C --> D[Tú revisas el diff]
-    D --> E[Autorizas commit y push]
-    E --> F[PR, CI y revisión independiente]
-    F --> G[Merge con autorización]
+    C --> D{Alcance autorizado}
+    D -->|Local| E[Diff para revisión]
+    D -->|Publicación| F[Borrador, CI y revisión independiente]
+    F -->|Permiso de integración y controles superados| G[Merge del SHA revisado]
 ```
 
 ### Un espacio por tarea
@@ -48,17 +48,26 @@ Durante el piloto, conserva desactivados el pull y el borrado automáticos.
 La [política Git](policies/README.md#git-worktrees-y-pr) cubre los casos locales
 y los proyectos sin historial.
 
-El agente puede ejecutar `~/agent-scaffolding/scripts/git-context` desde la tarea
+El agente puede ejecutar [git-context](scripts/git-context) desde la tarea
 para inspeccionarla sin escribir. Con `--task t3/ejemplo --base refs/remotes/team/main`
 devuelve una decisión en JSON para esa rama y base verificadas. Requiere Python
 3.11+. No detecta por sí solo a quién pertenecen los cambios ni quién sigue
 trabajando. El agente comprueba ambos antes de editar.
 
-### El código pasa por tus manos
+### Hasta dónde llega la tarea
 
 En repositorios con historial, el agente ejecuta `git add` **solo sobre sus cambios** y te indica qué archivos modificó y qué comprobó. Los cambios quedan preparados —*staged*— para que puedas ver las diferencias en Codex o con `git diff --cached`, desde el checkout donde trabajó.
 
-**No hace commit ni push hasta que se lo indiques tras revisar el diff.** Si el contenido cambia después de tu aprobación, vuelve a presentarlo. Puedes autorizar expresamente otro flujo para una tarea concreta; el merge conserva su autorización separada.
+Por defecto, el agente se detiene antes del commit. Puedes autorizar de antemano
+un flujo para una tarea y repositorio concretos. Por ejemplo, «Publica este cambio
+en una rama propia y abre un borrador. Sigue la CI y publica hasta dos correcciones
+del mismo fallo. Avísame cuando la revisión independiente esté lista». El merge
+requiere autorización separada y ambos controles sobre la versión final.
+Consulta [los límites y la verificación de entrega](policies/README.md#entrega-autorizada).
+
+Elige [el modelo de cada proyecto en T3](settings/README.md#preferencias-de-t3).
+Las fichas de subagentes tienen su propio mapa. El plan de las tareas rutinarias
+se mantiene interno.
 
 Cuando haga falta ampliar una ronda, el agente presenta el diagnóstico y el lote concreto mediante **opciones de aprobación en la interfaz**, si el host lo permite. Espera tu respuesta y continúa sin pedirte que escribas otro prompt. Los permisos de ejecución y publicación conservan sus controles. [Cómo se pide aprobación →](policies/README.md#aprobaciones-en-el-host)
 

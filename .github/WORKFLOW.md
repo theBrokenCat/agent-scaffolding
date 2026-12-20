@@ -15,11 +15,12 @@
 - No añadas GitHub Actions hasta que el proyecto tenga una verificacion real,
   reproducible y util que ejecutar.
 
-Con `local-only` no consultes ni modifiques GitHub. `autonomous-pr` autoriza
-unicamente push de feature branches y crear o actualizar draft PRs. El preflight
-remoto, la primera publicacion de `main` y cualquier lectura o cambio de
-configuracion requieren autorizacion humana explicita o una preautorizacion
-concreta para esa accion.
+Aplica la [entrega autorizada](../policies/README.md#entrega-autorizada).
+Con `local-only` no consultes ni modifiques GitHub. Conserva el alcance
+histórico de `autonomous-pr` si fue autorizado expresamente, limitado a push
+de rama de tarea y creación o actualización del borrador. Commit, correcciones
+adicionales, merge, lectura o cambio de configuración y bootstrap requieren
+cobertura expresa. No interpretes una etiqueta como una concesión.
 
 ## Issues y milestones
 
@@ -69,21 +70,12 @@ verificacion aplicable.
   solo si el bloque canonico registra `delete_merged_branches: true` y existe
   autorizacion humana explicita o una preautorizacion concreta para configurar
   y ejecutar ese borrado remoto.
-- `scripts/protect-repo --apply` activa el auto-merge de repositorio
-  (`allow_auto_merge=true`, squash). Con eso habilitado, encola el auto-merge de
-  una PR concreta con `gh pr merge <n> --auto --squash` solo cuando este
-  preautorizado; la PR se integra sola en cuanto los checks requeridos (CI y,
-  cuando este activo, `reviewer`) esten en verde. Sin preautorizacion, el merge
-  sigue siendo un gate manual.
-- Abre una draft PR temprano para trabajo multisesion u orquestado, de modo que
-  el estado y el diff sean visibles durante la ejecucion.
-- Para un cambio pequeño y de una sola sesion, abre una PR normal al finalizar
-  la implementacion y su verificacion, solo con autorizacion humana explicita o
-  una preautorizacion concreta para crear una PR no-draft.
-
-Fuera de feature-branch push y draft PRs, `autonomous-pr` no concede autoridad
-remota adicional. La primera publicacion de `main`, los rulesets y demas cambios
-de configuracion, las PR no-draft y cualquier borrado remoto requieren
-autorizacion humana explicita o una preautorizacion concreta. El merge sigue
-requiriendo la autoridad definida en `AGENTS.md` y `policies/README.md`; la
-configuracion del repositorio no la amplia.
+- El soporte de auto-merge del repositorio no lo autoriza para una PR. No
+  lo encoles si puede omitir la revisión o integrar un SHA distinto. Para
+  fusionar fija el SHA revisado mediante `expected_head_sha` o
+  `gh pr merge --squash --match-head-commit <sha>` sobre la PR identificada.
+- Abre un borrador solo dentro de un flujo autorizado. Actualiza la evidencia
+  tras cada cambio y conserva el borrador si CI o revisión están pendientes.
+  Para pasar a lista aplica los permisos de la política de entrega.
+- Tras el squash verifica el estado remoto, el commit integrado y el cierre
+  del issue. La sincronización local y la limpieza se evalúan por separado.

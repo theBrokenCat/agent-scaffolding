@@ -11,7 +11,8 @@ El router selecciona capacidad y proceso; la autoridad procede de [AGENTS.md](AG
 3. Identifica dependencias, ownership y riesgo. Divide el trabajo cuando cada
    parte pueda verificarse sin perder las invariantes compartidas.
 4. Elige mecanismo, esfuerzo y estado con las capacidades reales del host.
-   Delega solo si reduce contexto o tiempo neto; paraleliza scopes independientes.
+   Delega solo si está permitido y aporta ahorro neto o revisión independiente
+   necesaria. Paraleliza únicamente tareas independientes.
 
 Un repositorio grande no obliga a un equipo ni a un modelo mayor. Si una capacidad
 falta, declara la degradacion y usa una opcion viable; no simules soporte.
@@ -32,10 +33,9 @@ conserva los gates de revision independiente aplicables.
 
 ## Preflight selectivo
 
-El lead usa el formato de [preflight](policies/README.md#preparacion-y-baseline)
-bajo la autoridad de [AGENTS.md](AGENTS.md#2-inicio-y-preflight).
-`fast` no pregunta. Para el resto, solo confirma si cambia coste, autoridad,
-superficie de escritura o destino y esa decision no esta ya autorizada.
+El lead realiza el [preflight](policies/README.md#preparacion-y-baseline)
+internamente. Comparte las decisiones relevantes, el impacto y los bloqueos.
+No solicites aprobación para planes, herramientas ni correcciones ya autorizados.
 
 ## Esfuerzo, modelo y mapping local
 
@@ -51,23 +51,21 @@ El mapping real vive en `~/.config/agent-scaffolding/model-map.yaml`, por host;
 `scripts/gen-agents` resuelve las fichas y detiene un host sin mapping propio.
 Ver [settings/schemas/model-map.example.yaml](settings/schemas/model-map.example.yaml).
 
-La referencia de configuracion Codex se conserva como politica **provisional**:
+| Alias | Responsabilidad |
+| --- | --- |
+| `economy` | Investigación acotada, documentación y tareas mecánicas. |
+| `balanced` | Exploración multiarchivo o implementación especificada. |
+| `frontier` | Integración crítica o revisión independiente. |
+| `critical` | Auditoría final excepcional justificada. |
+| `diagnostic` | Diagnóstico opcional de capacidad, nunca valor por defecto. |
 
-| Alias | Referencia | Uso |
-| --- | --- | --- |
-| `economy` | Luna `high` | Trabajo mecanico, docs o exploracion acotada. |
-| `balanced` | Luna `xhigh` | Exploracion multiarchivo o implementacion especificada. |
-| `frontier` | Sol `xhigh` | Gates de capacidad y reviewers; una ficha puede declarar otro effort. |
-| `critical` | Sol `max` | Auditoria final excepcional, justificada caso a caso. |
+La asignación local es provisional. [Selecciona y valida modelos](settings/README.md)
+por host, separando las preferencias del proyecto en T3 de las fichas delegadas.
+Una petición explícita de modelo prevalece sobre el alias si el host lo permite.
+Si no se puede cumplir, decláralo antes del despacho afectado. Verifica el
+modelo observado cuando importe. No deduzcas ahorro de una versión nueva.
 
-Estas elecciones no demuestran superioridad ni ahorro frente a otros modelos.
-Terra sigue disponible como escalon diagnostico, sin cambiar los defaults
-instalados. No se ha demostrado que este dominada en todos los trabajos: un
-cambio de mapping requiere evidencia comparable y autoridad sobre su coste.
-Los hosts sin selector registran el fallback; una intencion no prueba el modelo
-realmente usado. Los resultados historicos de pilotos no son reglas operativas.
-
-### Gates de escalada a la curva Sol
+### Escalada de implementacion
 
 Para un implementer, escala a `frontier` con uno de estos gates justificado en
 el brief. La regla es semantica: los paths son senal, no decision.

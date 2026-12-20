@@ -69,7 +69,8 @@ incluye rol y estado; `explorer` conserva ademas el alias desnudo que sobrescrib
 el built-in. Los nombres concretos se consultan en las capacidades del host o con
 `scripts/gen-agents --host <host> --list`.
 
-El mapping provisional y los gates de escalada viven solo en [ROUTER.md](../ROUTER.md).
+Los alias y los gates de escalada viven en [ROUTER.md](../ROUTER.md).
+El mapa privado de cada host resuelve los identificadores concretos.
 El brief justifica la seleccion; una tarea larga necesita aceptacion y division
 antes de atribuir su dificultad a la capacidad del modelo. Si no hay estado
 compatible disponible, declara la limitacion; no inventes un alias.
@@ -137,21 +138,18 @@ a un host que no las tiene.
   lanzado despues de empezar a esperar serializa el lote y desperdicia el
   presupuesto de concurrencia.
 - **Nunca forkees los turnos del padre.** Pasa siempre `fork_turns: "none"`
-  (CLI/V2) o `fork_context: false` (app/V1) de forma explicita: omitir el
-  parametro tambien hace fork en codex-cli 0.160.1. Un fork copia en el hijo toda
-  la historia del padre, asi que el worker deja de recibir solo el brief acotado.
-  No cambia su modelo: el hijo corre con el par de su ficha en sus propios turnos
-  (verificado en 0.151 y 0.160.1; ver [runtime-parity](../tests/runtime-parity.md)).
-- Lanza los roles con sus fichas: los tipos built-in (`default`, `worker`) no
-  aplican el routing del scaffolding.
-- **La escalada se despacha por nombre, no por override.** Cuando `agent_type`
-  nombra un agente custom, la definicion del archivo gana a `model` y
-  `reasoning_effort` de `spawn_agent`: el override se acepta sin error y se
-  ignora. Por eso cada rol se materializa en dos archivos, uno por estado, y
-  escalar significa despachar `<rol>-<estado escalado>`.
-- Modelo observado distinto del alias es **FALLO**, no una variante aceptable.
-- Tras la sesion, `scripts/routing-check` lista el modelo y effort con que corrio
-  cada subagente frente a su ficha, y si fue forkeado.
+  o el equivalente del host para enviar únicamente el encargo y la evidencia.
+- Por defecto usa la ficha por nombre. Los roles incorporados no aplican el
+  mapa local. La escalada se despacha por nombre, no por override de una ficha.
+- Si el usuario exige un modelo distinto, comprueba los modelos disponibles.
+  Si el host lo permite, usa una sesión independiente con selección explícita,
+  sin historial, con las restricciones y retorno del rol en el encargo. Mantén
+  solo lectura para revisiones. Nunca amplíes permisos ni cambies el mapa para
+  resolver una petición puntual. Si faltan garantías, detén ese despacho.
+- Modelo observado distinto del solicitado es **FALLO**. Comprueba los turnos
+  propios mediante metadatos. `scripts/routing-check` contrasta las fichas
+  instaladas. Para selecciones explícitas sin ficha, verifica directamente
+  el modelo y esfuerzo en la sesión. Sin evidencia, declara desconocido.
 
 ### Claude: `Agent`
 
@@ -286,10 +284,7 @@ fragmentos y referencias utiles, no logs completos.
 
 ## Integracion
 
-El lead inspecciona cada retorno y diff, resuelve integracion sobre su propiedad
-y repite las verificaciones aplicables. Prepara los cambios propios con `git add`
-y presenta el diff staged al usuario. Commit, push y draft PR siguen el gate de
-revision del [ciclo global](../AGENTS.md#5-git-github-y-limites); el merge conserva
-su gate explicito. Cierra workers y limpia recursos temporales unicamente cuando
-todo trabajo este preservado. Los limites de loops y acciones Git viven en
-[`policies/README.md`](../policies/README.md).
+El lead inspecciona el diff y los retornos. Verifica lo integrado, reutiliza
+pruebas vigentes y aplica el [alcance de entrega](../policies/README.md#entrega-autorizada).
+Conserva el trabajo pendiente. Cierra los workers antes de liberar sus recursos.
+Una revisión independiente exige contexto nuevo y el estado exacto que se integrará.

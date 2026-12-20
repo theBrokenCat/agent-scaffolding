@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Advise the lead on a verified snapshot. No network, Git writes or permission grants."""
+import argparse
+import json
+import re
+import sys
+
+
+def finish(*steps, blocked=False):
+    print(json.dumps(steps))
+    sys.exit(1 if blocked else 0)
+
+
+def sha(value):
+    return (isinstance(value, str) and value.strip("0")
+            and re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", value))
+
+
+def present(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def evidence(value):
+    return present(value) and value.strip().casefold() != "reviewer-disabled"
+
+
+def matches(record):
+    return (isinstance(record, dict) and type(record.get("pr")) is int
+            and all(record.get(key) == value for key, value in expected.items()))
+
+
+def unique_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate key")
+    return result
+
+
+parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+parser.add_argument("scope", nargs="?", choices=("local", "draft", "merge"), default="local")
+parser.add_argument("--repo")
+parser.add_argument("--pr", type=int)
+parser.add_argument("--target", help="confirmed integration branch")
+parser.add_argument("--head")
+parser.add_argument("--base")
+parser.add_argument("--sync", action="store_true", help="separate authority to synchronize")
+parser.add_argument("--cleanup", action="store_true", help="separate authority to retire own checkout")
+args = parser.parse_args()
+if args.scope == "local":
+    finish("stage")
+if not (present(args.repo) and present(args.target) and args.pr and args.pr > 0 and sha(args.head) and sha(args.base)):
+    parser.error("provide confirmed --repo and --target, positive --pr and full --head and --base SHAs")
+expected = dict(repo=args.repo, pr=args.pr, target=args.target, head=args.head, base=args.base)
+try:
+    pr = json.load(sys.stdin, object_pairs_hook=unique_object)
+except ValueError:
+    parser.error("expected a single unambiguous JSON snapshot")
+if not matches(pr):
+    finish("snapshot-mismatch", blocked=True)
+
+# A completed merge is an observed fact. It never grants local permissions.
+if pr.get("state") == "merged" and sha(pr.get("merge_sha")):
+    root = "root-current" if pr.get("root") == "current" else "keep-root"
+    if args.sync and pr.get("root") == "behind-clean":
+        root = "fast-forward"
+    remove = (args.cleanup and pr.get("owner") == "agent"
+              and pr.get("worktree") == "clean-integrated-idle")
+    finish(root, "remove-worktree" if remove else "keep-worktree")
+if pr.get("state") != "open":
+    finish("check-pr", blocked=True)
+ci = pr.get("ci")
+if not (matches(ci) and ci.get("status") == "success" and evidence(ci.get("run"))):
+    finish("check-ci", blocked=True)
+review = pr.get("review")
+if not (matches(review) and review.get("status") == "completed"
+        and review.get("verdict") == "pass" and review.get("independent") is True
+        and evidence(review.get("reviewer")) and evidence(review.get("evidence"))):
+    finish("check-review", blocked=True)
+if args.scope != "merge":
+    finish("await-merge-permission")
+if pr.get("draft") is True:
+    finish("mark-ready")
+if pr.get("draft") is not False or pr.get("mergeable") is not True:
+    finish("check-mergeability", blocked=True)
+finish("merge")
