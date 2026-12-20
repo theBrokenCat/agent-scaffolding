@@ -259,7 +259,7 @@ export REAL_LINK=$(command -v link) REAL_MV=$(command -v mv)
 cat > "$shim/link" <<'EOF'
 #!/bin/sh
 case "$MODE:$1" in
-  fail:*/codex-explorer.new) exit 1 ;;
+  fail:*/codex-explorer.new|rollback-*:*/codex-explorer.new) exit 1 ;;
   directory:*/codex-explorer.new) mkdir "$2" ;;
 esac
 exec "$REAL_LINK" "$@"
@@ -267,6 +267,12 @@ EOF
 cat > "$shim/mv" <<'EOF'
 #!/bin/sh
 case "$MODE:$2" in
+  capture-*:*/codex-explorer.old|rollback-*:*/codex-explorer-economy.interrupted)
+    "$REAL_MV" "$1" "$1.saved" || exit 1
+    case "$MODE" in
+      *-dir) mkdir "$1" && echo keep > "$1/keep" ;;
+      *-link) ln -s '../absent target' "$1" ;;
+    esac ;;
   edit:*/codex-explorer.old)
     echo editor > "$1.tmp"
     "$REAL_MV" "$1.tmp" "$1" ;;
@@ -279,8 +285,13 @@ interrupted() {
     fail "publication race ignored: $1"
   fi
   recovery=$(sed -n 's/^BACKUP //p' "$tmpdir/failed")
+  cmp "$manifest_before" "$manifest" || fail "manifest changed after $1"
+  case $1 in rollback-*) return 0 ;; esac
   grep -q test-economy "$defs/explorer-economy.toml" || fail 'partial repair left behind'
 }
+manifest=$agent_home/.local/state/agent-scaffolding/manifest.agents.codex
+manifest_before=$tmpdir/manifest.before
+cp "$manifest" "$manifest_before"
 interrupted fail
 cmp "$tmpdir/before" "$defs/explorer.toml" || fail 'interrupted repair lost original'
 echo edited >> "$defs/explorer.toml"
@@ -293,6 +304,22 @@ interrupted directory
 rmdir "$defs/explorer.toml" || fail 'published inside unexpected directory'
 cmp "$tmpdir/before" "$recovery/codex-explorer.old" || fail 'original missing in backup'
 cp "$tmpdir/before" "$defs/explorer.toml"
+# Replace the checked file immediately before each capture, including rollback.
+for phase in capture rollback; do
+  target=$defs/explorer.toml
+  if [ "$phase" = rollback ]; then target=$defs/explorer-economy.toml; fi
+  cp "$target" "$tmpdir/pre-race"
+  interrupted "$phase-dir"
+  [ "$(cat "$target/keep")" = keep ] || fail "$phase displaced a directory"
+  rm "$target/keep"
+  rmdir "$target"
+  rm "$target.saved"
+  cp "$tmpdir/pre-race" "$target"
+  interrupted "$phase-link"
+  assert_link_to "$target" '../absent target'
+  rm "$target" "$target.saved"
+  cp "$tmpdir/pre-race" "$target"
+done
 agent_check repair --apply > "$tmpdir/report"
 backup=$(sed -n 's/^BACKUP //p' "$tmpdir/report")
 cmp "$tmpdir/before" "$backup/codex-explorer.old" || fail 'missing original'

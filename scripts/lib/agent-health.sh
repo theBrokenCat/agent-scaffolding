@@ -15,6 +15,12 @@ agent_catalog_matches() (
     }' - "$SCAFFOLDING_MANIFEST"
 )
 
+# Reserve a non-directory in the private backup. A directory replacing
+# the source cannot be renamed over it, even after the last type check.
+agent_capture() {
+  link "$backup/guard" "$2" && mv "$1" "$2"
+}
+
 # On interruption only undo publications that are still our exact files.
 # Leave uncertain destinations and the private recovery directory untouched.
 agent_repair_rollback() {
@@ -25,13 +31,20 @@ agent_repair_rollback() {
     restore=$backup/$name.old
     if [ ! -L "$destination" ] && [ "$destination" -ef "$backup/$name.new" ]; then
       captured=$backup/$name.interrupted
-      mv "$destination" "$captured" || continue
+      agent_capture "$destination" "$captured" || continue
       if [ -L "$captured" ] || [ ! "$captured" -ef "$backup/$name.new" ] ||
          [ "$(cksum < "$captured")" != "$current" ]; then
         restore=$captured
       fi
     fi
-    if [ ! -L "$restore" ] && [ -f "$restore" ] && [ ! -e "$destination" ] && [ ! -L "$destination" ]; then
+    [ ! -e "$destination" ] && [ ! -L "$destination" ] || continue
+    if [ -L "$restore" ]; then
+      # Preserve even dangling relative links without dereferencing them.
+      # Use the parent as ln's directory operand so a late directory at
+      # the exact filename makes publication fail instead of nesting.
+      alias_path=$backup/links/${destination##*/}
+      ln -P "$restore" "$alias_path" && ln -P "$alias_path" "$(dirname "$destination")" || continue
+    elif [ -f "$restore" ] && [ ! "$restore" -ef "$backup/guard" ]; then
       cp -p "$restore" "$backup/$name.restore" || continue
       link "$backup/$name.restore" "$destination" && rm "$backup/$name.restore"
     fi
@@ -91,6 +104,8 @@ agent_health() (
   printf 'BACKUP %s\n' "$backup"
   cp -p "$SCAFFOLDING_MANIFEST" "$backup/manifest"
   cp "$scratch/plan" "$backup/plan"
+  mkdir "$backup/links"
+  : > "$backup/guard"
   awk -F'|' 'BEGIN {OFS=FS} NR==FNR {sum[$1]=$4; next}
     $1=="entry" && ($2 in sum) {$7=sum[$2]} {print}' \
     "$backup/plan" "$backup/manifest" > "$backup/manifest.new"
@@ -105,7 +120,7 @@ agent_health() (
       # A save can replace the pathname after the check. Validate the
       # actual file captured by rename before publishing a replacement.
       old=$backup/$name.old
-      mv "$destination" "$old"
+      agent_capture "$destination" "$old" || stop "cannot capture $name"
       [ ! -L "$old" ] && [ -f "$old" ] &&
         [ "$(cksum < "$old")" = "$recorded" ] || stop "changed during repair: $name"
     fi
