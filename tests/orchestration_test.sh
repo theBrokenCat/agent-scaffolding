@@ -6,6 +6,7 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+. "$root/tests/git-env.sh"
 failures=0
 
 fail() {

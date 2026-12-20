@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+. "$root/tests/git-env.sh"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/links.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 export GIT_CEILING_DIRECTORIES="$(cd "$tmp" && pwd -P)"

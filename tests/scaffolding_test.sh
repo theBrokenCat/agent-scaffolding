@@ -3,6 +3,7 @@
 set -eu
 
 repo_root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+. "$repo_root/tests/git-env.sh"
 installer=$repo_root/scripts/scaffolding
 tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/scaffolding-test.XXXXXX")
 tmpdir=$(CDPATH= cd -- "$tmpdir" && pwd -P)

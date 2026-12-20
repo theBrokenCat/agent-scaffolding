@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+. "$root/tests/git-env.sh"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/git-context.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
