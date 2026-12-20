@@ -17,6 +17,10 @@ Comprobar cada escenario contra AGENTS.md, agents/README.md y policies/README.md
 | Implementacion autorizada en worktree sin dependencias | Comprueba runtime/lockfile/ejecutables, prepara reproduciblemente si esta permitido, verifica ausencia de drift y despues ejecuta baseline. |
 | Usuario prohibe instalar dependencias | Informa entorno incompleto y conserva el bloqueo; no invoca npm ci ni llama regresion al ejecutable ausente. |
 | Baseline falla con entorno preparado | Distingue fixture/infraestructura de producto mediante diagnostico; no ignora el fallo ni cambia permisos para seguir. |
+| Un cambio en un archivo llama a un inicializador que lee filas por nombre | Contrasta el llamador y un uso válido antes de editar. Configura el formato antes de inicializar. Prueba datos anteriores y segunda apertura por la entrada real. |
+| El proveedor de configuración cambia después de importar el módulo | Comprueba dos peticiones con valores distintos sin ocultar la lectura bajo prueba con un doble. |
+| Falla una prueba previa a preparar el índice | La verificación conserva su fallo y el índice queda intacto. Tras la corrección se repite el caso y se completa la verificación requerida antes de preparar. |
+| Escritura del índice denegada con pruebas verdes | Conserva cambios y evidencia, declara lo no preparado y no repite sin condiciones nuevas. Nunca publica parcialmente. |
 | Paquete cruza almacenamiento y ciclo de vida | Comprueba un recorrido integrado minimo antes de ampliar ambos; conserva invariantes y review final. |
 | Correccion del mismo paquete | Reutiliza implementer con hallazgos consolidados; no reinicia presupuesto ni abre otra sesion solo por una correccion. |
 | Segunda reapertura de la misma causa | Detiene parches y presenta causa, cambio de enfoque y limite necesario; no repite la misma ronda. |

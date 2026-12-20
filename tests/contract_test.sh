@@ -45,6 +45,11 @@ require 'Conserva trabajo ajeno' "$agents"
 require 'Sin delegación anidada' "$agents"
 require 'no uses fallback silencioso' "$policies"
 require 'Solo el principal designado por el usuario escribe' "$agents"
+# The common entry point must reach the integration procedure even without workers.
+require 'policies/README.md#integraciones' "$agents"
+require 'antes de editar contrasta' "$agents"
+require 'Solo tras verificar con éxito' "$agents"
+require 'informa sin repetir en iguales condiciones' "$agents"
 require 'scripts/delivery-check' "$policies"
 require 'reviewer-disabled' "$policies"
 python3 - "$root" <<'PYTEST'

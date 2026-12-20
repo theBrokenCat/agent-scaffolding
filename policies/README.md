@@ -158,8 +158,12 @@ Los workers no necesitan este procedimiento salvo encargo Git explicito.
    scope y presupuesto; no repares defectos ajenos ni ignores el baseline. Si
    falta autoridad, aislamiento requerido o verificacion fiable, detiene solo la
    ejecucion dependiente y conserva evidencia.
-5. Con Git e historial, tras verificar, usa `git add -- <paths>` solo sobre cambios propios. Revisa
-   `git diff --cached` y `git status`; no incluyas trabajo ajeno ni mezcles cambios
+5. Con Git e historial, solo tras superar las verificaciones aplicables,
+   usa `git add -- <paths>` para cambios propios. Si el entorno impide
+   escribir el índice, no repitas el intento sin un cambio de condiciones.
+   Conserva el diff, identifica archivos nuevos y distingue lo preparado de
+   lo pendiente. No eludas permisos ni publiques un índice parcial.
+   Revisa `git diff --cached` y `git status`. No incluyas trabajo ajeno ni mezcles cambios
    preexistentes del indice. Si un archivo contiene cambios ajenos, prepara solo
    tus hunks. Aplica la [entrega autorizada](#entrega-autorizada). Con cierre
    local, presenta archivos, pruebas y rama/worktree y conserva lo preparado.
@@ -248,6 +252,27 @@ pendiente; el verde de otra plataforma no acredita equivalencia.
 Registra duracion y margen respecto al deadline cuando sea relevante. Una base
 cerca del limite exige diagnostico de coste/variabilidad, no retries ni ampliacion
 de plazos automatica. No llames regresion del producto a un entorno invalido.
+
+### Integraciones
+
+Aplica a cambios de código entre componentes, incluso si solo editas un archivo.
+No exige un plan escrito, una fase nueva ni otro agente.
+
+1. Localiza juntos el punto de entrada, la operación que recibe los datos y
+   un uso correcto o prueba existente, si lo hay. Comprueba qué debe estar listo
+   antes de la llamada, el formato de los datos, cuándo se leen los valores y
+   quién libera recursos si falla. Sigue dependencias solo para resolver dudas
+   concretas. Si ya hay un inicializador compatible, reutilízalo.
+2. Prueba el camino más corto desde la entrada hasta el efecto observable.
+   Para corregir un fallo, reprodúcelo antes de editar y repite el mismo caso
+   después. Conserva el comando o la prueba para no reescribirla. Simula solo
+   los efectos externos que deban aislarse. No sustituyas por un doble la
+   interacción que necesitas comprobar. En migraciones comprueba datos previos
+   y reapertura. Amplía la cobertura según riesgo y requisitos del proyecto.
+3. Si falla, corrige la primera precondición incumplida y vuelve a comprobar
+   lo afectado. Conserva el código de salida del test. Nunca encadenes una
+   escritura de Git a una comprobación fallida o de resultado incierto.
+   Aplica el [ciclo Git](#git-worktrees-y-pr) al terminar.
 
 ### Recursos de pruebas
 
