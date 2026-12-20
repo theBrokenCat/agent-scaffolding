@@ -204,6 +204,32 @@ fi
 [ -f "$agent_home/.local/state/agent-scaffolding/manifest.agents.codex" ] || fail 'missing codex manifest'
 [ -f "$agent_home/.local/state/agent-scaffolding/manifest.agents.claude" ] || fail 'missing claude manifest'
 
+# Reproduce the observed 7/10 installation. Plans cannot modify either host.
+defs=$agent_home/.codex/agents
+saved=$(ls -i "$defs/explorer.toml")
+echo private > "$defs/unmanaged.toml"
+for role in implementer-balanced implementer-economy spec-reviewer-frontier-xhigh; do
+  rm "$defs/$role.toml"
+done
+agent_check() { run "$1" --agents --host codex --home "$agent_home" ${2-}; }
+if agent_check doctor > "$tmpdir/report"; then fail 'incomplete installation passed'; fi
+grep -q '7/10 current; runtime unknown' "$tmpdir/report" || fail 'missing coverage'
+[ "$(grep -c '^MISSING codex-' "$tmpdir/report")" = 3 ] || fail 'missing names'
+agent_check repair | grep -q 'PLAN repair' || fail 'no repair preview'
+assert_absent "$defs/implementer-balanced.toml"
+ln -s "$defs/unmanaged.toml" "$defs/implementer-economy.toml"
+if agent_check repair --apply >/dev/null 2>&1; then fail 'unsafe repair'; fi
+assert_absent "$defs/implementer-balanced.toml"
+rm "$defs/implementer-economy.toml"
+agent_check repair --apply > "$tmpdir/repaired"
+backup=$(sed -n 's/^BACKUP //p' "$tmpdir/repaired")
+[ -f "$backup/manifest" ] && [ -f "$backup/plan" ] || fail 'no recovery plan'
+agent_check doctor > "$tmpdir/report"
+grep -q '10/10 current' "$tmpdir/report" || fail 'repair incomplete'
+agent_check repair --apply | grep -q 'NOOP repair' || fail 'repair not idempotent'
+[ "$(ls -i "$defs/explorer.toml")" = "$saved" ] || fail 'unrelated definition replaced'
+[ "$(cat "$defs/unmanaged.toml")" = private ] || fail 'unmanaged file modified'
+
 # Reverting one host leaves the other installed. This is the case the runtime
 # parity run produced: one host usable, the other returning 404.
 run uninstall --agents --host claude --apply --home "$agent_home" >/dev/null
@@ -215,13 +241,39 @@ run status --agents --host codex --home "$agent_home" | grep -q 'STATUS agents c
 printf '%s\n' 'tampered' >> "$agent_home/.codex/agents/explorer.toml"
 run status --agents --host codex --home "$agent_home" | grep -q 'STATUS agents codex managed destination changed' || fail 'tampered agent definition not reported'
 if run doctor --agents --host codex --home "$agent_home" >/dev/null 2>&1; then fail 'doctor accepted a tampered agent definition'; fi
+if agent_check repair --apply >"$tmpdir/report" 2>&1; then fail 'modified definition overwritten'; fi
+grep -q 'MODIFIED codex-explorer' "$tmpdir/report" || fail 'edited role not named'
+grep -q tampered "$defs/explorer.toml" || fail 'local change lost'
 "$repo_root/scripts/gen-agents" --host codex --role explorer > "$agent_home/.codex/agents/explorer.toml"
 run status --agents --host codex --home "$agent_home" | grep -q 'STATUS agents codex managed current' || fail 'restored agent definition not accepted'
 sed 's/test-economy/changed-economy/' "$tmpdir/cfg/agent-scaffolding/model-map.yaml" > "$tmpdir/cfg/agent-scaffolding/map.new"
 mv "$tmpdir/cfg/agent-scaffolding/map.new" "$tmpdir/cfg/agent-scaffolding/model-map.yaml"
 run status --agents --host codex --home "$agent_home" | grep -q 'STATUS agents codex managed render-changed' || fail 'model map drift not reported'
+if agent_check doctor > "$tmpdir/report"; then fail 'stale render passed'; fi
+grep -q 'OUTDATED codex-explorer' "$tmpdir/report" || fail 'outdated role not named'
+cp "$defs/explorer.toml" "$tmpdir/before"
+# Simulate failure after a previous publication and after backing up this file.
+mkdir "$tmpdir/ln-shim"
+real_ln=$(command -v ln)
+cat > "$tmpdir/ln-shim/ln" <<'EOF'
+#!/bin/sh
+case $1 in */codex-explorer.new) exit 1 ;; esac
+exec "$REAL_LN" "$@"
+EOF
+chmod +x "$tmpdir/ln-shim/ln"
+if (export REAL_LN=$real_ln PATH="$tmpdir/ln-shim:$PATH"; agent_check repair --apply) >"$tmpdir/failed" 2>&1; then
+  fail 'publication failure ignored'
+fi
+cmp "$tmpdir/before" "$defs/explorer.toml" || fail 'interrupted repair lost original'
+grep -q test-economy "$defs/explorer-economy.toml" || fail 'partial repair left behind'
+agent_check repair --apply > "$tmpdir/report"
+backup=$(sed -n 's/^BACKUP //p' "$tmpdir/report")
+cmp "$tmpdir/before" "$backup/codex-explorer.old" || fail 'missing original'
+agent_check doctor >/dev/null
 sed 's/changed-economy/test-economy/' "$tmpdir/cfg/agent-scaffolding/model-map.yaml" > "$tmpdir/cfg/agent-scaffolding/map.new"
 mv "$tmpdir/cfg/agent-scaffolding/map.new" "$tmpdir/cfg/agent-scaffolding/model-map.yaml"
+
+agent_check repair --apply >/dev/null
 
 # The units are independent: each has its own manifest and its own revert.
 run install --apply --home "$agent_home" >/dev/null
@@ -250,8 +302,12 @@ mkdir -p "$agent_stale"
 run install --agents --host codex --apply --home "$agent_stale" >/dev/null
 grep -v 'codex-quality-reviewer-critical' "$agent_stale/.local/state/agent-scaffolding/manifest.agents.codex" > "$agent_stale/manifest.new"
 mv "$agent_stale/manifest.new" "$agent_stale/.local/state/agent-scaffolding/manifest.agents.codex"
-run install --agents --host codex --apply --home "$agent_stale" 2>&1 | grep -q 're-run install --agents --host codex --apply' \
+run install --agents --host codex --apply --home "$agent_stale" 2>&1 | grep -q 'UNRECORDED codex-quality-reviewer-critical' \
   || fail 'a stale agent manifest does not explain the recovery'
+
+printf 'entry|codex-retired|irrelevant|absent|-|%s/agents/roles/explorer.md|1 2\n' "$repo_root" >> "$agent_stale/.local/state/agent-scaffolding/manifest.agents.codex"
+if run doctor --agents --host codex --home "$agent_stale" >"$tmpdir/report" 2>&1; then fail 'retired role accepted'; fi
+grep -q 'RETIRED codex-retired' "$tmpdir/report" || fail 'retired role not named'
 
 # Read-only checks may run from another checkout of this repository. They use
 # the recorded canonical checkout for SHA, sources and renders, and say so.

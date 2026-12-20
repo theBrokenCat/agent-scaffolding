@@ -18,24 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Python test prerequisite
-        run: python3 -c 'import sys; sys.exit("Tests require Python >= 3.11" if sys.version_info < (3, 11) else 0)'
-      - name: contract_test
-        run: sh tests/contract_test.sh
-      - name: scaffolding_test
-        run: sh tests/scaffolding_test.sh
-      - name: gen_agents_test
-        run: sh tests/gen_agents_test.sh
-      - name: ci_reviewer_test
-        run: sh tests/ci_reviewer_test.sh
-      - name: orchestration_test
-        run: sh tests/orchestration_test.sh
-      - name: pilot_run_test
-        run: sh tests/pilot_run_test.sh
-      - name: protect_repo_test
-        run: sh tests/protect_repo_test.sh
-      - name: routing_check_test
-        run: sh tests/routing_check_test.sh
+      - name: Local and CI suites
+        run: scripts/test
 
   # Desactivado publica un check distinto, que nunca satisface `reviewer`.
   # Activado solo pasa si se ejecuta el harness y este termina correctamente.

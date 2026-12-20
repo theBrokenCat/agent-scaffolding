@@ -49,25 +49,53 @@ La UI disponible depende del host; no se cambia su harness ni su politica global
 El lead ejecuta este ciclo bajo los [gates esenciales](../AGENTS.md#5-git-github-y-limites).
 Los workers no necesitan este procedimiento salvo encargo Git explicito.
 
-1. Crea o enlaza el issue que la tarea cierra; inspecciona status, rama, remotos
-   y worktrees, y conserva trabajo ajeno.
-2. Ejecuta `git fetch --prune origin` y localiza el worktree limpio que posee
-   `main`. Actualizalo con `pull --ff-only` solo si esta limpio.
-3. Crea la rama `feat/<n>-slug` (n = numero del issue) y su worktree desde
-   `origin/main`; no reutilices un checkout con cambios ni alteres el worktree de
-   `main` para desarrollar.
+1. **Identifica la tarea.** En consultas y revision usa el checkout disponible
+   sin crear ramas, issues ni worktrees por rutina. Para cambios comprueba la
+   raiz real, rama, HEAD, indice, cambios, remotos, worktrees y escritores activos.
+   Vincula el hilo o PR a su rama por evidencia, nunca por antiguedad o prefijo.
+   En flujo GitHub crea o enlaza el issue autorizado aunque la rama ya exista.
+   En `local-only` omite operaciones de red, issue y PR. Sin Git o sin primer
+   commit, trabaja localmente con un escritor y entrega archivos y pruebas.
+   No inicialices Git, crees el primer commit ni publiques por ese motivo.
+2. **Confirma la base.** Respeta las instrucciones locales y la base de la PR
+   o tarea. Comprueba el upstream de la rama de integracion y la referencia
+   remota pertinente. Actualiza refs con `git fetch <remoto>` cuando este
+   autorizado. No presupongas `origin/main` ni confundas el upstream de una
+   feature con su base. Si falta remoto usa la base local confirmada. Si divergen,
+   conserva ambos historiales y aclara la base antes de escribir.
+3. **Reutiliza antes de crear.** Si T3 u otro host ya aislo la tarea con la base
+   correcta y sin otro escritor, conserva ruta y nombre. Al continuar, localiza
+   el checkout registrado para esa rama, comprueba los cambios pendientes y
+   conserva los propios. No cambies la rama del checkout compartido. Si falta
+   aislamiento para escribir, crea un unico worktree desde la base verificada
+   con `git worktree add -b <rama-nueva> <ruta-libre> <base>`. Para una rama
+   propia existente sin checkout, compruebala y usa
+   `git worktree add <ruta-libre> <rama>`. Verifica ruta, SHA y rama.
+   Si hay varias candidatas,
+   cambios ajenos solapados, procesos activos incompatibles o base incierta,
+   detiene solo la escritura afectada. No uses stash, reset o rebase automaticos.
+
+   El auxiliar opcional `~/agent-scaffolding/scripts/git-context` se ejecuta en
+   la carpeta de la tarea con Python 3.11+. Sin argumentos inspecciona. Con
+   `--task <rama-confirmada> --base <ref-completa>` orienta la decision sin
+   mutar ni usar red. `inspect-existing` exige comprobar de nuevo en la ruta
+   indicada. `reuse` requiere confirmar propiedad y ausencia de otros escritores.
+   `isolate` indica que falta la rama local, sin autorizar su creacion. `review`
+   exige diagnostico del agente, y `local` indica carpeta sin Git o rama sin historial.
+   Si los cambios son propios de la tarea, continua sin pedir confirmacion.
+   Si el auxiliar no esta disponible, realiza esas comprobaciones con Git.
 4. Registra SHA base, preparacion y baseline antes de editar. Distingue entorno
    incompleto, infraestructura de pruebas y regresion. Prepara lo autorizado
    antes del baseline. Diagnostica fallos y corrige los de la tarea dentro de su
    scope y presupuesto; no repares defectos ajenos ni ignores el baseline. Si
    falta autoridad, aislamiento requerido o verificacion fiable, detiene solo la
    ejecucion dependiente y conserva evidencia.
-5. Tras verificar, usa `git add -- <paths>` solo sobre cambios propios. Revisa
+5. Con Git e historial, tras verificar, usa `git add -- <paths>` solo sobre cambios propios. Revisa
    `git diff --cached` y `git status`; no incluyas trabajo ajeno ni mezcles cambios
    preexistentes del indice. Si un archivo contiene cambios ajenos, prepara solo
    tus hunks. Presenta archivos, pruebas y rama/worktree al usuario y espera su
    revision. Conserva el worktree y los cambios staged mientras espera.
-6. Tras la aprobacion explicita para commit y push, comprueba que el diff sigue
+6. Solo en flujo de PR y tras la aprobacion explicita para commit y push, comprueba que el diff sigue
    siendo el revisado, crea commits logicos, haz push de la feature y crea o
    actualiza su draft PR (`Closes #<n>`). Si cambia el contenido aprobado, vuelve
    a presentarlo; no extiendas el permiso a cambios posteriores.
@@ -87,19 +115,22 @@ Los workers no necesitan este procedimiento salvo encargo Git explicito.
    cierra sin accion manual, con todos los checks requeridos en verde.
 8. Confirma la integracion con `gh pr view <n> --json state,mergedAt` antes de
    limpiar: el squash merge reescribe el head y `git branch -d` puede
-   no reconocerlo. Solo si `state` es `MERGED`, actualiza el main limpio con
-   `pull --ff-only`, retira los worktrees limpios de la feature con
-   `git worktree remove`, borra la rama local ya integrada con `git branch -D` y
-   poda refs/metadatos obsoletos. El borrado remoto sigue requiriendo autorizacion.
+   no reconocerlo. Exige `state=MERGED` para esa PR. Con autorizacion vigente,
+   actualiza la rama de integracion limpia con `pull --ff-only` si sigue al
+   remoto correcto, sin commits propios ni uso concurrente. Distingue en el
+   informe la integracion remota y la sincronizacion local. Deja los worktrees
+   gestionados por T3 a cargo del host. Para los propios, confirma cierre de
+   procesos, ausencia de cambios, archivos ignorados valiosos y commits unicos
+   antes de retirar una ruta concreta con `git worktree remove`. Ante cualquier
+   duda conserva el trabajo. El borrado remoto exige autorizacion explicita.
    Comprueba el cierre del issue que la PR debia resolver y actualiza primero el
    estado canonico con merge/SHA y gates restantes. Corrige cabeceras vigentes que
    todavia pidan una aprobacion ya concedida. El cierre documental no autoriza
    otro commit ni una escritura en Outline por parte del orquestador.
 
-Para worktrees de investigacion, chats sueltos o subagentes que no acaben en PR
-mergeada: al cerrar la tarea, retira los worktrees limpios (sin cambios sin
-commit ni commits sin integrar) con `git worktree remove` y poda metadatos
-obsoletos; nunca borres un worktree con trabajo pendiente sin confirmacion.
+Para worktrees de investigacion, chats sueltos o subagentes aplica las mismas
+comprobaciones de propiedad y cierre. Retira solo los propios ya prescindibles.
+No elimines recursos por antiguedad ni por cerrar el hilo.
 
 Las restricciones propias de GitHub,
 bootstrap, rulesets, auto-merge y checks estan en [.github/WORKFLOW.md](../.github/WORKFLOW.md).

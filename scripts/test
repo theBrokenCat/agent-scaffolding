@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+python3 -c 'import sys; sys.exit("Tests require Python >= 3.11" if sys.version_info < (3, 11) else 0)'
+git version | awk '{ split($3,v,"."); exit !(v[1]+0>2 || (v[1]==2 && v[2]+0>=36)) }' || {
+  echo 'Tests require Git >= 2.36' >&2
+  exit 1
+}
+for suite in tests/*_test.sh; do
+  printf '\n== %s ==\n' "$suite"
+  sh "$suite"
+done

@@ -115,7 +115,10 @@ aplicables para reducir contexto. El worker amplia solo ante una laguna concreta
 si requiere una decision compartida, la devuelve al lead.
 
 Un `implementer` trabaja en worktree o aislamiento equivalente desde el SHA
-declarado. Dos writers nunca comparten paths, schemas, lockfiles, migrations,
+declarado. El lead comunica la ruta y rama verificadas y quien gestiona el
+checkout. El worker reutiliza ese aislamiento y no crea uno adicional. En una
+carpeta sin historial el lead trabaja directamente con un unico escritor.
+Dos writers nunca comparten paths, schemas, lockfiles, migrations,
 generated ni snapshots. Si cambia la base, aparece solapamiento o trabajo ajeno,
 el worker para y devuelve el conflicto; no integra por su cuenta.
 

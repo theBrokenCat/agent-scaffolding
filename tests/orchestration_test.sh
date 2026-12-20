@@ -117,17 +117,7 @@ refute 'Do not use as a substitute for a security specialist' agents/roles/quali
 require 'no existe un quinto rol' agents/README.md
 
 # Relative links between contract documents must resolve.
-for doc in $(cd "$root" && git ls-files --cached --others --exclude-standard '*.md' | sort -u); do
-  [ -f "$root/$doc" ] || continue # Review the worktree, including pending adds/deletes.
-  dir=$(dirname "$root/$doc")
-  targets=$(sed -n 's/.*](\([^)#][^)]*\)).*/\1/p' "$root/$doc" | sed 's/#.*//')
-  for target in $targets; do
-    case $target in
-      http*|mailto:*|'') continue ;;
-    esac
-    [ -e "$dir/$target" ] || fail "broken link in $doc: $target"
-  done
-done
+python3 "$root/tests/check_links.py" "$root" || fail 'document links'
 
 if [ "$failures" -ne 0 ]; then
   printf '%s\n' "orchestration contract checks failed: $failures" >&2

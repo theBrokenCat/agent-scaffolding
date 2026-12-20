@@ -61,7 +61,9 @@ scaffolding_targets() {
 # without taking down a host whose definitions work.
 scaffolding_agent_targets() {
   scaffolding_host=$1
-  "$SCAFFOLDING_ROOT/scripts/gen-agents" --host "$scaffolding_host" --list |
+  catalog=$("$SCAFFOLDING_ROOT/scripts/gen-agents" --host "$scaffolding_host" --list) || return 1
+  [ -n "$catalog" ] || return 1
+  printf '%s\n' "$catalog" |
     while IFS='|' read -r role_name file_name role_file; do
       [ -n "$role_name" ] || continue
       printf '%s|%s|%s\n' \
@@ -98,7 +100,7 @@ scaffolding_instruction_targets() {
 scaffolding_target_parents_are_safe() {
   scaffolding_targets | while IFS='|' read -r name destination source; do
     destination_dir=$(dirname "$destination")
-    [ ! -L "$destination_dir" ] || {
+    [ ! -L "$destination_dir" ] && [ ! -L "$(dirname "$destination_dir")" ] || {
       printf '%s\n' "STOP destination parent is a symlink: $destination_dir" >&2
       exit 1
     }

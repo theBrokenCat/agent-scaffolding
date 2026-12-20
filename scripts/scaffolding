@@ -5,9 +5,10 @@ set -eu
 script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
 . "$script_dir/lib/paths.sh"
 . "$script_dir/lib/manifest.sh"
+. "$script_dir/lib/agent-health.sh"
 
 usage() {
-  printf '%s\n' 'usage: scaffolding <install|status|doctor|uninstall> [--agents --host <codex|claude>] [--apply] [--migrate-existing] [--home PATH]' >&2
+  printf '%s\n' 'usage: scaffolding <install|status|doctor|repair|uninstall> [--agents --host <codex|claude>] [--apply] [--migrate-existing] [--home PATH]' >&2
 }
 
 stop() {
@@ -20,7 +21,7 @@ stop() {
 # recovery is not obvious, so name it.
 stop_invalid_manifest() {
   if scaffolding_is_agent_unit; then
-    stop "invalid manifest $SCAFFOLDING_MANIFEST; if the set of roles changed, remove the generated definitions and this manifest by hand, then re-run install --agents --host $agent_host --apply"
+    stop "invalid manifest $SCAFFOLDING_MANIFEST; inspect doctor --agents --host $agent_host and preserve the original backups before catalog migration"
   fi
   stop "invalid manifest $SCAFFOLDING_MANIFEST"
 }
@@ -67,7 +68,7 @@ fi
 
 case $command in
   install) ;;
-  status|doctor|uninstall)
+  status|doctor|repair|uninstall)
     [ "$migrate" = false ] || stop '--migrate-existing is valid only for install'
     ;;
   *) usage; exit 1 ;;
@@ -84,7 +85,7 @@ else
 fi
 
 required_commands_are_available() {
-  for required in git grep sed awk cksum readlink ln mv cp rm mkdir chmod date mktemp; do
+  for required in git grep sed awk cksum readlink ln mv cp rm mkdir chmod date mktemp cmp; do
     command -v "$required" >/dev/null 2>&1 || {
       printf '%s\n' "STOP missing command $required" >&2
       return 1
@@ -309,7 +310,11 @@ doctor() {
   fi
   scaffolding_manifest_is_valid || stop_invalid_manifest
   report_canonical_context
-  all_destinations_managed || stop 'broken or changed managed destination'
+  if scaffolding_is_agent_unit; then
+    agent_health
+  else
+    all_destinations_managed || stop 'broken or changed managed destination'
+  fi
   [ -r "$SCAFFOLDING_MANIFEST" ] && [ -x "$SCAFFOLDING_STATE_DIR" ] || stop 'state permissions are unusable'
   printf 'DOCTOR ok %s\n' "$unit_name"
   report_other_unit
@@ -371,5 +376,12 @@ case $command in
   install) install ;;
   status) status ;;
   doctor) doctor ;;
+  repair)
+    scaffolding_is_agent_unit || stop 'repair requires --agents --host'
+    required_commands_are_available && scaffolding_state_path_is_safe &&
+      scaffolding_manifest_exists && sources_are_valid &&
+      scaffolding_manifest_is_valid || stop_invalid_manifest
+    agent_health
+    ;;
   uninstall) uninstall ;;
 esac

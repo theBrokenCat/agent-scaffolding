@@ -38,9 +38,25 @@ flowchart LR
     F --> G[Merge con autorización]
 ```
 
+### Un espacio por tarea
+
+En T3 Code, usa **New worktree** por defecto en proyectos con historial. Para
+continuar en otro hilo elige **New thread in this worktree**. El agente comprueba
+la base y reutiliza la rama asignada. Mantén el inicio desde remoto cuando la
+rama de integración tenga el seguimiento correcto. El prefijo `t3/` es válido.
+Durante el piloto, conserva desactivados el pull y el borrado automáticos.
+La [política Git](policies/README.md#git-worktrees-y-pr) cubre los casos locales
+y los proyectos sin historial.
+
+El agente puede ejecutar `~/agent-scaffolding/scripts/git-context` desde la tarea
+para inspeccionarla sin escribir. Con `--task t3/ejemplo --base refs/remotes/team/main`
+devuelve una decisión en JSON para esa rama y base verificadas. Requiere Python
+3.11+. No detecta por sí solo a quién pertenecen los cambios ni quién sigue
+trabajando. El agente comprueba ambos antes de editar.
+
 ### El código pasa por tus manos
 
-El agente ejecuta `git add` **solo sobre sus cambios** y te indica qué archivos modificó y qué comprobó. Los cambios quedan preparados —*staged*— para que puedas ver las diferencias en Codex o con `git diff --cached`, desde el checkout donde trabajó.
+En repositorios con historial, el agente ejecuta `git add` **solo sobre sus cambios** y te indica qué archivos modificó y qué comprobó. Los cambios quedan preparados —*staged*— para que puedas ver las diferencias en Codex o con `git diff --cached`, desde el checkout donde trabajó.
 
 **No hace commit ni push hasta que se lo indiques tras revisar el diff.** Si el contenido cambia después de tu aprobación, vuelve a presentarlo. Puedes autorizar expresamente otro flujo para una tarea concreta; el merge conserva su autorización separada.
 
@@ -118,6 +134,23 @@ scripts/scaffolding install --agents --host codex --apply
 scripts/scaffolding doctor --agents --host codex
 ```
 
+Si `doctor` detecta fichas ausentes (`MISSING`) o desactualizadas
+(`OUTDATED`), revisa la vista previa desde la instalación canónica.
+
+```sh
+scripts/scaffolding repair --agents --host codex
+scripts/scaffolding repair --agents --host codex --apply
+scripts/scaffolding doctor --agents --host codex
+```
+
+La reparación conserva el resto y deja en `BACKUP` el manifiesto anterior,
+el plan y los originales sustituidos. Ejecuta una sola operación de mantenimiento
+a la vez. Ante una interrupción conserva esa ruta y contrasta el plan con los
+archivos antes de restaurar. Si hay cambios locales, enlaces inesperados o
+diferencias entre el catálogo y el manifiesto, la reparación se detiene.
+`UNRECORDED` y `RETIRED` requieren revisar la migración del catálogo.
+`runtime unknown` indica que queda comprobar la activación en el host.
+
 El generador produce definiciones para **Codex y Claude**. Gemini tiene adaptador de instrucciones, pero no una unidad de subagentes en este repositorio.
 
 <details>
@@ -144,21 +177,19 @@ Después, trabaja en tus proyectos habituales: **no copies el scaffolding en cad
 
 ## Comprobaciones y alcance
 
-La [CI de las pull requests](.github/workflows/ci.yml) ejecuta siete suites. La revisión independiente sigue siendo necesaria para integrar; un check llamado `reviewer-disabled` no la acredita.
+La [CI de las pull requests](.github/workflows/ci.yml) y el entorno local
+ejecutan todas las suites `tests/*_test.sh` con la misma orden. La revisión
+independiente sigue siendo necesaria para integrar. El check `reviewer-disabled`
+no la acredita.
 
 <details>
-<summary><strong>Ejecutar las siete suites localmente</strong></summary>
+<summary><strong>Ejecutar las suites localmente</strong></summary>
 
-Requieren shell, **Git 2.36 o posterior** y **Python 3.11 o posterior**. El instalador comprueba Git antes de mutar; Python se usa para las pruebas, no para generar agentes. No necesitan llamadas a modelos ni credenciales reales.
+Requieren shell, Git 2.36 o posterior y Python 3.11 o posterior. Las pruebas usan
+simulaciones locales y no necesitan credenciales ni llamadas a modelos.
 
 ```sh
-sh tests/contract_test.sh
-sh tests/scaffolding_test.sh
-sh tests/gen_agents_test.sh
-sh tests/ci_reviewer_test.sh
-sh tests/orchestration_test.sh
-sh tests/pilot_run_test.sh
-sh tests/protect_repo_test.sh
+scripts/test
 ```
 
 Para configurar checks, protección de ramas y el revisor automático, consulta la [guía de GitHub](.github/WORKFLOW.md).

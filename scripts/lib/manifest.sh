@@ -114,6 +114,7 @@ scaffolding_manifest_static_is_valid() (
 
 scaffolding_manifest_is_valid() {
   scaffolding_manifest_static_is_valid "$SCAFFOLDING_ROOT" || return 1
+  if scaffolding_is_agent_unit; then agent_catalog_matches || return 1; fi
 
   scaffolding_targets | while IFS='|' read -r name destination source; do
     line=$(grep -F "entry|$name|$destination|" "$SCAFFOLDING_MANIFEST" || :)

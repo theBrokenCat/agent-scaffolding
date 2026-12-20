@@ -95,7 +95,7 @@ def main():
     if not sessions.is_dir():
         parser.error(f"sessions directory not found: {sessions}")
 
-    failures = checked = 0
+    failures = checked = unknown = 0
     for path in sorted(sessions.glob("*/*/*/*.jsonl")):
         try:
             day = datetime.date(int(path.parts[-4]), int(path.parts[-3]), int(path.parts[-2]))
@@ -114,6 +114,7 @@ def main():
         observed = own[0] if own else (None, None)
         if expected is None or not own:
             verdict = "UNKNOWN"
+            unknown += 1
         else:
             drift = [pair for pair in own if pair != expected]
             verdict = "MISMATCH" if drift else "OK"
@@ -123,7 +124,7 @@ def main():
         want = "/".join(str(x) for x in expected) if expected else "-"
         seen = "/".join(str(x) for x in observed) if own else "-"
         print(f"{verdict}\t{role}\t{seen}\texpected {want}\t{forked}\t{path.name}")
-    print(f"checked {checked} subagent threads since {since}; {failures} routing failures", file=sys.stderr)
+    print(f"checked {checked} subagent threads since {since}; {failures} routing failures; {unknown} unknown", file=sys.stderr)
     if checked == 0:
         print("no subagent thread found in the window; nothing was checked", file=sys.stderr)
         return 3

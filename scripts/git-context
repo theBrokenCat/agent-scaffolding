@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Read-only checkout decision. The caller supplies task identity, never inferred from age."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+def git(*args, optional=False):
+    result = subprocess.run(["git", "--no-optional-locks", *args], stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, env=env)
+    if result.returncode:
+        if optional:
+            return None
+        sys.exit(os.fsdecode(result.stderr) or "Git inspection failed")
+    return os.fsdecode(result.stdout).removesuffix("\n")
+
+
+def finish(action, **facts):
+    print(json.dumps(dict(context, action=action, **facts)))
+    sys.exit(1 if action == "review" else 0)
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--task", help="confirmed branch for this task, without refs/heads/")
+parser.add_argument("--base", help="confirmed integration ref, e.g. refs/remotes/team/main")
+args = parser.parse_args()
+env = os.environ.copy()
+for key in subprocess.check_output(["git", "rev-parse", "--local-env-vars"], text=True).split():
+    env.pop(key, None)
+context = {"root": str(Path.cwd())}
+root = git("rev-parse", "--show-toplevel", optional=True)
+if not root:
+    # Do not silently downgrade an inaccessible or malformed repository to a folder.
+    for parent in (Path.cwd(), *Path.cwd().parents):
+        if os.path.lexists(parent / ".git") or (parent / "HEAD").is_file() and (parent / "objects").is_dir():
+            finish("review", reason="repository unavailable")
+    finish("local", reason="no Git")
+branch = git("symbolic-ref", "--quiet", "--short", "HEAD", optional=True)
+head = git("rev-parse", "--verify", "HEAD", optional=True)
+context.update(root=root, branch=branch, head=head,
+               dirty=bool(git("status", "--porcelain", "-z")),
+               upstream=git("rev-parse", "--symbolic-full-name", "@{upstream}", optional=True))
+if not head:
+    finish("local", reason="unborn branch")
+if not args.task:
+    finish("inspect")
+if args.task in {"HEAD", "main", "master"}:
+    finish("review", reason="reserved branch")
+if args.task.startswith("-") or git("check-ref-format", "refs/heads/" + args.task, optional=True) is None:
+    finish("review", reason="invalid task branch")
+if not args.base or not args.base.startswith(("refs/heads/", "refs/remotes/")):
+    finish("review", reason="confirm full integration ref")
+base = git("show-ref", "--verify", "--hash", args.base, optional=True)
+if not base:
+    finish("review", reason="base unavailable")
+context.update(base=args.base, base_sha=base, task=args.task)
+target = "refs/heads/" + args.task
+resolved = git("symbolic-ref", "--quiet", args.base, optional=True) or args.base
+if resolved == target or (resolved.startswith("refs/remotes/") and resolved.split("/", 3)[-1] == args.task):
+    finish("review", reason="integration branch")
+matches = []
+for record in git("worktree", "list", "--porcelain", "-z").split("\0\0"):
+    fields = dict(item.partition(" ")[::2] for item in record.split("\0") if item)
+    if fields.get("branch") == target:
+        matches.append(fields)
+if len(matches) > 1:
+    finish("review", reason="multiple checkouts")
+if matches:
+    checkout = matches[0]
+    path = checkout["worktree"]
+    if "locked" in checkout or "prunable" in checkout or not Path(path).is_dir():
+        finish("review", reason="unavailable checkout")
+    if not os.path.samefile(root, path):
+        finish("inspect-existing", path=path)
+    if branch != args.task or checkout.get("HEAD") != head:
+        finish("review", reason="checkout changed")
+    for marker in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-apply", "rebase-merge"):
+        if Path(git("rev-parse", "--git-path", marker)).exists():
+            finish("review", reason="Git operation in progress")
+    if git("merge-base", "--is-ancestor", base, head, optional=True) is None:
+        finish("review", reason="base ahead or unrelated")
+    if context["dirty"]:
+        finish("review", reason="check ownership of changes")
+    finish("reuse")
+if git("show-ref", "--verify", "--hash", target, optional=True):
+    finish("review", reason="existing branch without checkout")
+for remote in git("remote").splitlines():
+    ref = f"refs/remotes/{remote}/{args.task}"
+    if git("show-ref", "--verify", "--hash", ref, optional=True):
+        finish("review", reason="existing remote branch", remote_ref=ref)
+finish("isolate")

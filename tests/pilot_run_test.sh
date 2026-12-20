@@ -142,7 +142,7 @@ noturn=$(FAKE_ROUTING=forked-noturn "$harness" --task T6 --block mecanicas --arm
 # letting it spend. codex exec has no cap of its own.
 cat > "$tmpdir/slow-exec" <<'EOF'
 #!/bin/sh
-sleep 120
+exec sleep 120
 EOF
 chmod +x "$tmpdir/slow-exec"
 capped=$(PILOT_EXEC=$tmpdir/slow-exec "$harness" --task T9 --block mecanicas --arm economy \

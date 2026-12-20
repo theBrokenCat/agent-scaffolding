@@ -86,11 +86,14 @@ no disponible detiene la ejecucion, sin fallback silencioso.
 
 ## 5. Git, GitHub y limites
 
-Una tarea de cambio autorizada incluye crear/enlazar issue, actualizar refs,
-crear rama/worktree desde `origin/main`, implementar, verificar y preparar con
-`git add`, salvo restriccion expresa. El procedimiento no amplia esa autoridad.
+En consultas conserva el checkout. En cambios autorizados, identifica la base y
+reutiliza el worktree de la tarea si es adecuado, incluido el de T3. Crea otro
+solo cuando falte aislamiento. En proyectos con flujo GitHub incluye crear/enlazar
+issue y actualizar refs salvo restriccion expresa. En local-only trabaja sin red.
+Sin historial conserva la carpeta y un solo escritor. Implementa y verifica.
+El procedimiento no amplia la autoridad.
 
-El cierre por defecto es `git add` de cambios propios y diff staged para revision.
+Con Git e historial, el cierre por defecto es `git add` de cambios propios y diff staged para revision.
 No commit ni push, incluidos checkpoints de workers, antes de aprobacion explicita
 del diff por el usuario; este puede autorizar otro flujo concreto. No mezcles
 hunks ni indice ajenos. El lead sigue el [ciclo Git](policies/README.md#git-worktrees-y-pr).
