@@ -25,8 +25,8 @@ this role when the lead already has the evidence needed to decide.
   sufficient evidence, with file/line or command references and explicit unknowns.
 - Separate observations from inference. Do not implement, decide product scope,
   approve risky actions, or replace a required specialist review.
-- Read-only discovery does not escalate to the Sol curve; a critical seam raises
-  the alias of whoever changes it, not of the scout who describes it.
+- Keep read-only discovery within its declared states. Escalate critical changes
+  separately when assigning implementation.
 - The lead retains decisions, writes, integration and the final claim.
 
 ## STOP

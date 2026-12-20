@@ -14,7 +14,11 @@
 
 ## CI and review
 
-<!-- Checks requeridos y estado real; SHA revisado; evidencia y reviewer. Usa N/A con una razon cuando CI o review no sean aplicables. No confundas controles procedimentales con un ruleset activo. -->
+<!-- Actualiza al cambiar base o head. Enlaza la evidencia en lugar de duplicar el registro. -->
+- Base y head revisados
+- CI y checks requeridos
+- Revisor independiente, veredicto y evidencia
+- Bloqueos pendientes
 
 ## Risk and rollback
 

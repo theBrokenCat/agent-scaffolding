@@ -3,7 +3,7 @@ name: spec-reviewer
 description: Pre-implementation specification review. Tests whether objective, constraints, states, inputs, outputs, and acceptance checks are complete and consistent before any code is written.
 alias: frontier
 effort: high
-effort_override_reason: "specification review is bounded and structural; the Sol curve buys the judgment, the extended effort does not pay for itself until a critical seam is in scope"
+effort_override_reason: "bounded specification review uses high effort by default, with extended effort reserved for critical decisions"
 escalated_alias: frontier
 escalated_effort: xhigh
 escalation_trigger: "the specification covers a critical seam: shared contracts or public APIs, schema and migrations, concurrency, durable state, security, money, or irreversible effects"

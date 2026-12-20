@@ -28,28 +28,28 @@
 # error.
 aliases:
   - id: economy
-    model_codex: luna
+    model_codex: example-general
     model_claude: mid
     effort: high
     use: "docs, extraction, bounded exploration, mechanical fixes"
   - id: balanced
-    model_codex: luna
+    model_codex: example-general
     model_claude: mid
     effort: xhigh
     use: "multi-file exploration, implementation against a frozen contract"
   - id: frontier
-    model_codex: sol
+    model_codex: example-review
     model_claude: top
     effort: xhigh
     use: "critical seam, inseparable reasoning, reviewers"
   - id: critical
-    model_codex: sol
+    model_codex: example-review
     model_claude: top
     effort: max
     use: "exceptional final audit only"
   # A rung a host does not offer is simply absent for that host. Nothing borrows
   # an id from elsewhere to fill the gap.
   - id: diagnostic
-    model_codex: terra
+    model_codex: example-diagnostic
     effort: high
     use: "opt-in rung to separate a capacity failure from a bad brief; never a role default"

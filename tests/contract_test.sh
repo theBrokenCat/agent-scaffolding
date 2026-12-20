@@ -3,6 +3,7 @@
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+. "$root/tests/git-env.sh"
 agents=$root/AGENTS.md
 policies=$root/policies/README.md
 
@@ -25,35 +26,63 @@ require 'policies/README.md#frescura-de-codebase-memory-mcp' "$agents"
 require 'policies/README.md#git-worktrees-y-pr' "$agents"
 require 'policies/README.md#mantenimiento-de-instrucciones-locales' "$agents"
 require 'policies/README.md#mantenimiento-de-outline' "$agents"
-# Incidental failures go to the shared Security Inbox, recorded only by the lead.
-require 'el lead los anota con el MCP y la skill' "$agents"
-require 'los workers solo se los devuelven en `risks`' "$agents"
-require 'Registrar no autoriza' "$agents"
-require 'corregir ni auditar' "$agents"
-require 'no guardes secretos' "$agents"
-require 'no crees otra bandeja' "$agents"
-require 'reutiliza el worktree de la tarea' "$agents"
-require 'En local-only trabaja sin red' "$agents"
+require 'policies/README.md#incidencias-externas' "$agents"
+require 'skill `security-inbox`' "$policies"
+require '`directoryPath`' "$policies"
+require 'sin crear' "$policies"
+require 'otra bandeja' "$policies"
+require 'En `local-only` trabaja sin red' "$agents"
+require 'Reutiliza el worktree de la tarea' "$agents"
 require 'scripts/git-context' "$policies"
-require 'sin crear ramas, issues ni worktrees' "$policies"
-require 'el checkout registrado para esa rama' "$policies"
 require '## Git, worktrees y PR' "$policies"
 require 'pull --ff-only' "$policies"
 require 'git diff --cached' "$policies"
-require 'No commit ni push' "$agents"
-require 'reviewer-disabled' "$agents"
-require 'revision independiente aprobada' "$agents"
-require 'conserva trabajo ajeno, evidencia historica' "$agents"
-require 'no delegacion anidada' "$agents"
-require 'sin fallback silencioso' "$agents"
-require 'un enlace no obliga a cargar el documento' "$agents"
+require 'policies/README.md#entrega-autorizada' "$agents"
+require 'no hagas commit ni push' "$agents"
+require 'Merge exige permiso explícito, CI verde y revisión' "$agents"
+require 'independiente aprobada sobre el estado final' "$agents"
+require 'Conserva trabajo ajeno' "$agents"
+require 'Sin delegación anidada' "$agents"
+require 'no uses fallback silencioso' "$policies"
+require 'Solo el principal designado por el usuario escribe' "$agents"
+require 'scripts/delivery-check' "$policies"
+require 'reviewer-disabled' "$policies"
+python3 - "$root" <<'PYTEST'
+import os, pathlib, re, subprocess, sys, tempfile
+checkout = pathlib.Path(sys.argv[1]).resolve()
+with tempfile.TemporaryDirectory(prefix="contract home ") as directory:
+    home = pathlib.Path(directory)
+    decoy = home / "agent-scaffolding"
+    decoy.mkdir()
+    (decoy / "AGENTS.md").write_text("stale checkout")
+    subprocess.run([checkout / "scripts/scaffolding", "install", "--apply", "--home", home],
+                   env=dict(os.environ, HOME=directory), check=True, stdout=subprocess.DEVNULL)
+    source = (home / ".codex/AGENTS.md").resolve(strict=True)
+    root = source.parent
+    core = source.read_text()
+    if root != checkout or "directorio real de este archivo" not in core:
+        sys.exit("contract must follow the installed link to its real checkout")
+    if "~/agent-scaffolding" in core or "~/agent-scaffolding" in (root/"policies/README.md").read_text():
+        sys.exit("runtime procedure pinned to default checkout")
+if len(core.split()) > 400:
+    sys.exit("Global contract exceeds 400 words")
+for name in ("CLAUDE.md", "GEMINI.md"):
+    if (root / name).read_text().splitlines()[0] != "@AGENTS.md":
+        sys.exit(f"missing global import in {name}")
+references = re.findall(r"\]\(([^)#]+)#([^)]+)\)",core)
+for path,anchor in references:
+    headings = re.findall(r'^#+ (.+)$',(root/path).read_text(),re.M)
+    if anchor not in {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}:
+        sys.exit(f"missing procedure: {path}#{anchor}")
+print(f"ok - {len(references)} references from alternate installation")
+PYTEST
 require '### Mantenimiento de instrucciones locales' "$policies"
 require 'Actualiza `AGENTS.md` y/o `CLAUDE.md`' "$policies"
 require 'Antes de escribir, relee la version actual' "$policies"
 require 'vuelve a leer y comprueba el resultado' "$policies"
-require 'Solo el principal designado por el usuario escribe' "$agents"
-require 'orquestadores y workers solo devuelven evidencia' "$agents"
 require 'Los orquestadores y workers no escriben en Outline ni delegan esa escritura' "$policies"
+require 'No borres documentos de Outline' "$agents"
+require 'No borres documentos de Outline' "$policies"
 require 'Publica solo cambios significativos' "$policies"
 require 'solo escribe tu **agente principal**' "$root/README.md"
 require '### Aprobaciones en el host' "$policies"
