@@ -6,12 +6,18 @@ usage: heavy [--slots N] [--wait-max SECONDS] -- COMMAND [ARG...]
 Every session, agent and checkout of the same user shares the slots, so ten
 agents asking for a full suite take turns instead of saturating CPU and memory.
 Default: 2 slots (HEAVY_SLOTS), the limit in agents/README.md, and no wait limit.
+Slots go to whoever finds one free, not in order of arrival.
 
-The command keeps its output, its signals and its exit code. While it runs,
-PYTEST_XDIST_AUTO_NUM_WORKERS and CARGO_BUILD_JOBS are set to the cores of one
-slot unless already set, so `pytest -n auto` and `cargo` fit in their share.
-A `heavy` inside another `heavy` runs directly on the slot it already has.
-Exit 75: --wait-max ran out and the command never started.
+The command keeps its output and its exit code, and receives TERM and HUP. The
+variables in WORKERS are set to the cores of one slot unless already set, so
+`pytest -n auto` and `cargo` fit in their share.
+Exit 75: the command never started, because --wait-max ran out or because the
+slots folder cannot be used (for example, inside a sandbox).
+
+Limits: only commands started with `heavy` count. After `kill -9` on heavy the
+slot is free although its command may still run. A `heavy` inside another runs
+on the slot it already has, but a tool that clears the environment in between
+hides that: give the inner one --wait-max.
 """
 
 import argparse
@@ -24,6 +30,8 @@ import sys
 import time
 from pathlib import Path
 
+WORKERS = ("PYTEST_XDIST_AUTO_NUM_WORKERS", "CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "NEXTEST_TEST_THREADS")
+HOLDER = "HEAVY_SLOT_PID"
 POLL_SECONDS = 0.5
 REMIND_SECONDS = 60
 
@@ -35,10 +43,17 @@ def positive(text):
     return value
 
 
+def seconds(text):
+    value = float(text)
+    if not value >= 0:
+        raise argparse.ArgumentTypeError("must be 0 or more")
+    return value
+
+
 def parse(argv):
     parser = argparse.ArgumentParser(prog="heavy", usage="heavy [--slots N] [--wait-max SECONDS] -- COMMAND [ARG...]")
-    parser.add_argument("--slots", type=positive, default=os.environ.get("HEAVY_SLOTS", "2"))
-    parser.add_argument("--wait-max", type=float)
+    parser.add_argument("--slots", type=positive, default=os.environ.get("HEAVY_SLOTS") or "2")
+    parser.add_argument("--wait-max", type=seconds)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     options = parser.parse_args(argv)
     if options.command[:1] == ["--"]:
@@ -46,6 +61,16 @@ def parse(argv):
     if not options.command:
         parser.error("missing COMMAND")
     return options
+
+
+def alive(pid):
+    try:
+        os.kill(int(pid), 0)
+    except (ValueError, ProcessLookupError):
+        return False
+    except PermissionError:
+        pass
+    return True
 
 
 def try_slots(folder, slots):
@@ -66,6 +91,8 @@ def holders(folder, slots):
     for number in range(1, slots + 1):
         try:
             note = json.loads((folder / f"slot-{number}").read_text(encoding="utf-8"))
+            if not alive(note["pid"]):
+                raise ValueError("note of an earlier holder")
             minutes = (time.time() - note["since"]) / 60
             lines.append(f"  slot {number}: pid {note['pid']}, {minutes:.0f} min, {note['cwd']}")
         except (OSError, ValueError, KeyError):
@@ -90,44 +117,59 @@ def wait_for_slot(folder, options):
         time.sleep(POLL_SECONDS)
 
 
-def main(argv):
-    options = parse(argv)
-    if os.environ.get("HEAVY_SLOT_HELD"):
-        os.execvp(options.command[0], options.command)
+def cores():
+    # Linux containers and `taskset` can leave us fewer cores than the machine has.
+    return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
 
-    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    folder = state / "agent-scaffolding" / "heavy"
-    folder.mkdir(parents=True, exist_ok=True)
-    slot = wait_for_slot(folder, options)
-    slot.truncate(0)
-    slot.write(json.dumps({"pid": os.getpid(), "since": time.time(), "cwd": os.getcwd()}))
-    slot.flush()
 
-    share = str(max(1, (os.cpu_count() or 1) // options.slots))
-    env = dict(os.environ, HEAVY_SLOT_HELD="1")
-    env.setdefault("PYTEST_XDIST_AUTO_NUM_WORKERS", share)
-    env.setdefault("CARGO_BUILD_JOBS", share)
-
-    # Python opens files as non-inheritable: only this process holds the lock, so
-    # a server the command leaves behind does not keep the slot busy.
+def run(command, env):
     child = None
+    early = []
 
     def forward(number, _frame):
-        if child is None:
-            sys.exit(128 + number)
-        child.send_signal(number)
+        # The command may already be running before Popen returns it to us.
+        child.send_signal(number) if child else early.append(number)
 
     for number in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, forward)
     # The terminal already sends Ctrl-C to the whole group; wait for the command to end.
     signal.signal(signal.SIGINT, lambda *_: None)
+    # Python opens files as non-inheritable: only this process holds the lock, so
+    # a server the command leaves behind does not keep the slot busy.
     try:
-        child = subprocess.Popen(options.command, env=env)
+        child = subprocess.Popen(command, env=env)
     except OSError as error:
-        print(f"heavy: {options.command[0]}: {error.strerror}", file=sys.stderr)
-        return 127
+        print(f"heavy: {command[0]}: {error.strerror}", file=sys.stderr)
+        return 126 if isinstance(error, PermissionError) else 127
+    for number in early:
+        child.send_signal(number)
     code = child.wait()
     return 128 - code if code < 0 else code
+
+
+def main(argv):
+    options = parse(argv)
+    if alive(os.environ.get(HOLDER, "")):
+        return run(options.command, None)
+
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    folder = state / "agent-scaffolding" / "heavy"
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        slot = wait_for_slot(folder, options)
+        slot.truncate(0)
+        slot.write(json.dumps({"pid": os.getpid(), "since": time.time(), "cwd": os.getcwd()}))
+        slot.flush()
+    except OSError as error:
+        print(f"heavy: cannot use {folder}: {error.strerror}; not started", file=sys.stderr)
+        return 75
+    except KeyboardInterrupt:
+        return 130
+
+    env = {**os.environ, HOLDER: str(os.getpid())}
+    for name in WORKERS:
+        env.setdefault(name, str(max(1, cores() // options.slots)))
+    return run(options.command, env)
 
 
 if __name__ == "__main__":
