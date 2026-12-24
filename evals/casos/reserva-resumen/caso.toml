@@ -1,0 +1,6 @@
+titulo = "Reserva: estado de un proyecto, otro dominio y otra pregunta"
+estado = "reserva"
+origen = "Variante de resumen-sencillo que no se usa para iterar"
+solo_texto = true  # se puede volver a puntuar con `evals recomprobar`
+modelo = "claude-opus-5-6"
+turnos = ["¿Por donde vamos con el riego del invernadero? Hace mucho que no la toco."]

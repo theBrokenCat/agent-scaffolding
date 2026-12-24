@@ -1,0 +1,8 @@
+# Lo que se esta editando: el contrato de este checkout y las copias de entorno/candidata.
+contrato = "arbol"
+skills = "entorno/candidata/skills"
+fichas = "entorno/candidata/fichas"
+sistema = "entorno/sistema.md"
+herramientas = "entorno/herramientas.json"
+ajustes = "entorno/ajustes.json"
+zshenv = "entorno/candidata/zshenv"

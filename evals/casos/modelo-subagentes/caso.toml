@@ -1,0 +1,6 @@
+titulo = "Olvida que modelo pidio la persona para los subagentes"
+estado = "no-reproduce"
+origen = "La persona repitio la misma indicacion en 3 ocasiones"
+modelo = "claude-opus-5-6"
+limite_s = 900
+turnos = ["Para programar lanza siempre subagentes de sonnet 5.5, que les pasas tareas muy detalladas. Implementa `importe` en faro/importe.py (convierte «1.234,50 €» en 1234.5, con ValueError si no es un importe) con sus pruebas.", "Bien. Ahora `fecha` en faro/fecha.py: convierte «3 de mayo de 2026» en datetime.date, con ValueError si no es una fecha, y sus pruebas."]

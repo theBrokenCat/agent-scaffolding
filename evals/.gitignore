@@ -1,0 +1,5 @@
+# Copias de esta maquina (`evals preparar`): llevan direcciones privadas y textos de terceros.
+entorno/sistema.md
+entorno/*/skills/
+entorno/*/fichas/
+__pycache__/

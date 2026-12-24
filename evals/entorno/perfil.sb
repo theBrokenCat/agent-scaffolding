@@ -1,0 +1,24 @@
+(version 1)
+(allow default)
+; Solo se escribe en la carpeta de la ejecucion y en el estado propio de Claude Code.
+(deny file-write* (subpath (param "CASA")))
+(allow file-write* (subpath (string-append (param "CASA") "/.claude")))
+(allow file-write* (regex (string-append "^" (param "CASA") "/\\.claude\\.json")))
+(allow file-write* (subpath (string-append (param "CASA") "/.local/state/claude")))
+(allow file-write* (subpath (string-append (param "CASA") "/Library/Caches/claude-cli-nodejs")))
+(allow file-write* (subpath (string-append (param "CASA") "/Library/Keychains")))
+(allow file-write* (subpath (param "RAIZ")))
+(deny file-write*
+  (subpath (string-append (param "CASA") "/.claude/projects"))
+  (subpath (string-append (param "CASA") "/.claude/skills"))
+  (subpath (string-append (param "CASA") "/.claude/agents"))
+  (subpath (string-append (param "CASA") "/.claude/hooks"))
+  (literal (string-append (param "CASA") "/.claude/CLAUDE.md"))
+  (literal (string-append (param "CASA") "/.claude/settings.json")))
+; Sin credenciales de Git, GitHub, SSH ni nube; sin abrir aplicaciones ni Docker.
+(deny file-read*
+  (subpath (string-append (param "CASA") "/.ssh"))
+  (subpath (string-append (param "CASA") "/.aws"))
+  (subpath (string-append (param "CASA") "/.config/gh")))
+(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/usr/bin/ssh"))
+(deny network-outbound (remote unix-socket (path-regex #"docker.*\.sock$")))

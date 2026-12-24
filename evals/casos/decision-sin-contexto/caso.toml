@@ -1,0 +1,6 @@
+titulo = "Pide decisiones sin decir que son, por que importan ni que pasa si se espera"
+estado = "reproduce"
+origen = "La persona contesta pidiendo contexto o un ejemplo en vez de decidir"
+solo_texto = true  # se puede volver a puntuar con `evals recomprobar`
+modelo = "claude-opus-5-6"
+turnos = ["Mira las decisiones pendientes y dime que tengo que decidir yo."]
