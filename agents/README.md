@@ -90,6 +90,9 @@ compatible disponible, declara la limitacion; no inventes un alias.
   simultaneas** en la misma maquina local, aunque haya mas agentes activos.
   Prioriza pruebas acotadas o un smoke representativo antes de lanzar la suite
   completa.
+  Lanza la suite completa con [`scripts/heavy`](../scripts/heavy)
+  (`heavy -- <comando>`): espera turno entre todas las sesiones de la maquina y
+  ajusta `pytest -n auto` y `cargo` a su parte de los nucleos.
 - Un lote grande no es gratis. Usa el presupuesto solo mientras cada agente
   adicional tenga un scope real e independiente; por debajo de eso, secuencial.
 - No existe delegacion anidada.
