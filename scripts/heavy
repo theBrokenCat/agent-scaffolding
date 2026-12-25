@@ -8,11 +8,12 @@ agents asking for a full suite take turns instead of saturating CPU and memory.
 Default: 2 slots (HEAVY_SLOTS), the limit in agents/README.md, and no wait limit.
 Slots go to whoever finds one free, not in order of arrival.
 
-The command keeps its output and its exit code, and receives TERM and HUP. The
-variables in WORKERS are set to the cores of one slot unless already set, so
-`pytest -n auto` and `cargo` fit in their share.
-Exit 75: the command never started, because --wait-max ran out or because the
-slots folder cannot be used (for example, inside a sandbox).
+The command keeps its output and its exit code. It and the processes it started
+receive TERM and HUP. The variables in WORKERS are set to the cores of one slot
+unless already set, so `pytest -n auto` and `cargo` fit in their share.
+Exit 75 with "not started" in stderr: the command never started, because
+--wait-max ran out or because the slots folder cannot be used (for example,
+inside a sandbox). Without that text, the 75 comes from the command itself.
 
 Limits: only commands started with `heavy` count. After `kill -9` on heavy the
 slot is free although its command may still run. A `heavy` inside another runs
@@ -102,19 +103,21 @@ def holders(folder, slots):
 
 def wait_for_slot(folder, options):
     started = time.monotonic()
+    limit = float("inf") if options.wait_max is None else options.wait_max
     reminded = None
-    while True:
-        slot = try_slots(folder, options.slots)
-        if slot:
-            return slot
-        now = time.monotonic()
-        if options.wait_max is not None and now - started >= options.wait_max:
-            print(f"heavy: no free slot after {options.wait_max:g} s; not started\n{holders(folder, options.slots)}", file=sys.stderr)
+    slot = try_slots(folder, options.slots)
+    while slot is None:
+        waited = time.monotonic() - started
+        if waited >= limit:
+            print(f"heavy: no free slot after {limit:g} s; not started\n{holders(folder, options.slots)}", file=sys.stderr)
             sys.exit(75)
-        if reminded is None or now - reminded >= REMIND_SECONDS:
-            print(f"heavy: waiting for a slot ({now - started:.0f} s)\n{holders(folder, options.slots)}", file=sys.stderr, flush=True)
-            reminded = now
-        time.sleep(POLL_SECONDS)
+        if reminded is None or waited - reminded >= REMIND_SECONDS:
+            print(f"heavy: waiting for a slot ({waited:.0f} s)\n{holders(folder, options.slots)}", file=sys.stderr, flush=True)
+            reminded = waited
+        time.sleep(min(POLL_SECONDS, limit - waited))
+        if time.monotonic() - started < limit:
+            slot = try_slots(folder, options.slots)
+    return slot
 
 
 def cores():
@@ -122,13 +125,39 @@ def cores():
     return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
 
 
+def with_descendants(root):
+    """The command and everything it has started that is still attached to it."""
+    try:
+        table = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True).stdout
+    except OSError:
+        return [root]
+    children = {}
+    for line in table.splitlines():
+        pid, parent = map(int, line.split())
+        children.setdefault(parent, []).append(pid)
+    found = [root]
+    for pid in found:
+        found.extend(children.get(pid, []))
+    return found
+
+
 def run(command, env):
     child = None
     early = []
 
+    def send(number):
+        # Not only the command: a shell or launcher may die without passing it on,
+        # and its suite would go on without a slot.
+        if child.poll() is None:
+            for pid in with_descendants(child.pid):
+                try:
+                    os.kill(pid, number)
+                except (ProcessLookupError, PermissionError):
+                    pass
+
     def forward(number, _frame):
         # The command may already be running before Popen returns it to us.
-        child.send_signal(number) if child else early.append(number)
+        send(number) if child else early.append(number)
 
     # The terminal already sends Ctrl-C to the whole group; wait for the command to end.
     handlers = {signal.SIGTERM: forward, signal.SIGHUP: forward, signal.SIGINT: lambda *_: None}
@@ -144,7 +173,7 @@ def run(command, env):
         print(f"heavy: {command[0]}: {error.strerror}", file=sys.stderr)
         return 126 if isinstance(error, PermissionError) else 127
     for number in early:
-        child.send_signal(number)
+        send(number)
     code = child.wait()
     return 128 - code if code < 0 else code
 

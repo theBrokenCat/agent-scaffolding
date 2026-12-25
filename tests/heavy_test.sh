@@ -100,6 +100,17 @@ release("one", one)
 expect(third.communicate(timeout=30)[0] == "ran\n" and third.returncode == 0, "third enters")
 release("two", two)
 
+# A slot that frees up after the deadline is too late.
+late = holder("late", "--slots", "1")
+with open(tmp / "deadline.err", "w") as deadline_err:
+    waiter = subprocess.Popen([sys.executable, heavy, "--slots", "1", "--wait-max", "0.1", "--", "echo", "ran"],
+                              env=clean, text=True, stdout=subprocess.PIPE, stderr=deadline_err)
+started.append(waiter)
+wait_until(lambda: (tmp / "deadline.err").read_text(), "waits until the deadline")
+time.sleep(0.2)
+release("late", late)
+expect((waiter.communicate(timeout=30)[0], waiter.returncode) == ("", 75), "does not start after the deadline")
+
 # A dead holder frees its slot, and so does one whose command left a process behind.
 killed = holder("killed", "--slots", "1")
 killed.kill()
@@ -119,6 +130,25 @@ for number in (signal.SIGTERM, signal.SIGHUP):
     wait_until(up.exists, "trap")
     stopped.send_signal(number)
     expect(stopped.wait(timeout=30) == 9 and cleaned.exists(), "forwards the signal", number)
+
+# It also reaches what the command started: a launcher that dies alone must not
+# leave the suite running without a slot.
+worker = f"echo $$ > {path('worker.tmp')}; mv {path('worker.tmp')} {path('worker')}; {LOOP.format(go=path('never'))}"
+launcher = start("--slots", "1", "--", "sh", "-c", '"$@" & wait', "sh", "sh", "-c", worker)
+wait_until((tmp / "worker").exists, "worker")
+launcher.send_signal(signal.SIGTERM)
+launcher.communicate(timeout=30)
+
+
+def worker_ended():
+    try:
+        os.kill(int((tmp / "worker").read_text()), 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+wait_until(worker_ended, "the signal reaches the whole command")
 
 # What the caller ignores, as `nohup` does, stays ignored in the command.
 up = tmp / "nohup.up"
