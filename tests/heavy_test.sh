@@ -120,6 +120,18 @@ for number in (signal.SIGTERM, signal.SIGHUP):
     stopped.send_signal(number)
     expect(stopped.wait(timeout=30) == 9 and cleaned.exists(), "forwards the signal", number)
 
+# What the caller ignores, as `nohup` does, stays ignored in the command.
+up = tmp / "nohup.up"
+ignoring = subprocess.Popen(["sh", "-c", 'trap "" HUP; exec "$@"', "sh", sys.executable, heavy, "--", "sh", "-c",
+                             f"touch {path(up.name)}; {LOOP.format(go=path('nohup.go'))}; echo survived"],
+                            env=clean, text=True, stdout=subprocess.PIPE)
+started.append(ignoring)
+wait_until(up.exists, "nohup")
+subprocess.run(["pkill", "-HUP", "-P", str(ignoring.pid)], check=True)
+ignoring.send_signal(signal.SIGHUP)
+(tmp / "nohup.go").touch()
+expect(ignoring.communicate(timeout=30)[0] == "survived\n", "keeps ignored signals ignored")
+
 # Nested use does not wait for itself. What outlives its holder takes turns again.
 nested = ("--slots", "1", "--wait-max", "0", "--")
 expect(run("--slots", "1", "--", heavy, *nested, "echo", "in")[:2] == (0, "in\n"), "nested")

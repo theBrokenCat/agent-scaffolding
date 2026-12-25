@@ -130,10 +130,12 @@ def run(command, env):
         # The command may already be running before Popen returns it to us.
         child.send_signal(number) if child else early.append(number)
 
-    for number in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(number, forward)
     # The terminal already sends Ctrl-C to the whole group; wait for the command to end.
-    signal.signal(signal.SIGINT, lambda *_: None)
+    handlers = {signal.SIGTERM: forward, signal.SIGHUP: forward, signal.SIGINT: lambda *_: None}
+    for number, handler in handlers.items():
+        # What the caller ignores (`nohup`, a background job) must reach the command ignored.
+        if signal.getsignal(number) is not signal.SIG_IGN:
+            signal.signal(number, handler)
     # Python opens files as non-inheritable: only this process holds the lock, so
     # a server the command leaves behind does not keep the slot busy.
     try:
