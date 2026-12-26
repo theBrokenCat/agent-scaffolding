@@ -90,6 +90,13 @@ compatible disponible, declara la limitacion; no inventes un alias.
   simultaneas** en la misma maquina local, aunque haya mas agentes activos.
   Prioriza pruebas acotadas o un smoke representativo antes de lanzar la suite
   completa.
+  Lanza la suite completa con [`scripts/heavy`](../scripts/heavy) de este
+  repositorio (`<ruta>/scripts/heavy -- <comando>`, Python 3.11 o posterior):
+  espera un hueco libre entre tus sesiones que tambien lo usan y ajusta
+  `pytest -n auto` y `cargo` a su parte de los nucleos. Pon `--wait-max` si quien
+  lo llama tiene un tiempo limite: codigo 75 y `not started` en stderr significan
+  que el comando no llego a empezar.
+  Indicalo en el brief de los workers que lancen suites.
 - Un lote grande no es gratis. Usa el presupuesto solo mientras cada agente
   adicional tenga un scope real e independiente; por debajo de eso, secuencial.
 - No existe delegacion anidada.
