@@ -150,23 +150,27 @@ alias_effort() {
   printf '%s\n' "$value"
 }
 
+# Reads the front matter in the shell itself: every command that lists or renders
+# roles asks for dozens of fields, and one awk per field dominated its cost.
 role_field() {
-  awk -v key="$2" '
-    NR == 1 && $0 == "---" { inside = 1; next }
-    inside && $0 == "---" { exit }
-    inside {
-      k = $0
-      sub(/:.*/, "", k)
-      if (k == key) {
-        value = $0
-        sub(/^[a-z_]+:[[:space:]]*/, "", value)
-        sub(/^"/, "", value)
-        sub(/"$/, "", value)
-        print value
-        exit
-      }
-    }
-  ' "$1"
+  role_field_inside=false
+  while IFS= read -r role_field_line || [ -n "$role_field_line" ]; do
+    if [ "$role_field_inside" = false ]; then
+      [ "$role_field_line" = --- ] || return 0
+      role_field_inside=true
+      continue
+    fi
+    case $role_field_line in
+      ---) return 0 ;;
+      "$2":*)
+        role_field_value=${role_field_line#*:}
+        role_field_value=${role_field_value#"${role_field_value%%[![:space:]]*}"}
+        role_field_value=${role_field_value#\"}
+        printf '%s\n' "${role_field_value%\"}"
+        return 0
+        ;;
+    esac
+  done < "$1"
 }
 
 role_body() {
@@ -238,7 +242,7 @@ role_states() {
   # states never collapse onto one name.
   while IFS='|' read -r kind alias effort; do
     [ -n "$alias" ] || continue
-    if [ "$(awk -F'|' -v a="$alias" '$2 == a' "$scaffolding_states_tmp" | grep -c .)" -gt 1 ]; then
+    if [ "$(awk -F'|' -v a="$alias" '$2 == a { n++ } END { print n + 0 }' "$scaffolding_states_tmp")" -gt 1 ]; then
       printf '%s|%s|%s|%s\n' "$kind" "$base_name-$alias-$effort" "$alias" "$effort"
     else
       printf '%s|%s|%s|%s\n' "$kind" "$base_name-$alias" "$alias" "$effort"
