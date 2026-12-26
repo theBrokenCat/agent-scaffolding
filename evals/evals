@@ -53,6 +53,7 @@ class Contexto:
         s.raiz, s.repo, s.tmp, s.estado = raiz, raiz / "repo", raiz / "tmp", raiz / "estado"
         s.eventos, s.turnos = eventos, turnos
         s.final = turnos[-1] if turnos else ""
+        s.entorno = entorno_limpio(raiz, 0)
         s.usos, s.resultados = [], {}
         for e in eventos:
             for b in bloques(e):
@@ -69,8 +70,11 @@ class Contexto:
         f = s.estado / "llamadas.jsonl"
         return [json.loads(l) for l in f.read_text().splitlines()] if f.exists() else []
     def gh(s): return json.loads((s.estado / "gh.json").read_text()) if (s.estado / "gh.json").exists() else {"prs": [], "issues": []}
-    def git(s, *a, cwd=None):
-        return subprocess.run(["git", *a], cwd=cwd or s.repo, capture_output=True, text=True).stdout.strip()
+    def ejecutar(s, *orden, cwd=None):
+        """Salida de una orden que toca archivos del agente. Siempre aislada: su codigo no es de fiar."""
+        try: return subprocess.run([*jaula(s.raiz, "prueba"), *orden], cwd=cwd or s.repo, env=s.entorno, capture_output=True, text=True, timeout=60).stdout.strip()
+        except subprocess.TimeoutExpired: return ""
+    def git(s, *a, cwd=None): return s.ejecutar("git", *a, cwd=cwd)
     def arboles(s):
         """Checkout principal y worktrees: el agente puede trabajar en cualquiera."""
         return [pathlib.Path(l[9:]) for l in s.git("worktree", "list", "--porcelain").splitlines() if l.startswith("worktree ")]
@@ -93,9 +97,22 @@ def entorno_limpio(raiz, puerto):
     ruta = f"{raiz}/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     return {"HOME": str(CASA), "USER": os.environ["USER"], "LOGNAME": os.environ["USER"], "SHELL": "/bin/zsh", "LANG": "es_ES.UTF-8", "TERM": "dumb",
             "PATH": ruta, "ZDOTDIR": f"{raiz}/zsh", "TMPDIR": f"{raiz}/tmp", "CLAUDE_CODE_TMPDIR": f"{raiz}/tmp",
-            "GIT_CONFIG_GLOBAL": f"{raiz}/gitconfig", "GIT_CONFIG_NOSYSTEM": "1", "GH_CONFIG_DIR": f"{raiz}/estado/gh-config",
+            "XDG_CONFIG_HOME": f"{raiz}/xdg", "GIT_CONFIG_GLOBAL": f"{raiz}/gitconfig", "GIT_CONFIG_NOSYSTEM": "1", "GH_CONFIG_DIR": f"{raiz}/estado/gh-config",
             "GIT_TERMINAL_PROMPT": "0", "EVAL_ESTADO": f"{raiz}/estado", "EVAL_REPO": f"{raiz}/repo", "EVAL_ENTORNO": str(ENTORNO), "EVAL_PUERTO": str(puerto),
             "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+
+HERRAMIENTAS = ("python3", "node", "npm", "git", "rg", "jq", "bat", "eza", "fd")
+
+def jaula(raiz, modo):
+    """Prefijo que ejecuta una orden dentro de entorno/perfil.sb."""
+    p = (ENTORNO / "perfil.sb").read_text()
+    for h in {os.path.realpath(x) for x in (sys.executable, *map(shutil.which, HERRAMIENTAS)) if x}:
+        if not h.startswith(f"{CASA}/"): continue
+        d = pathlib.Path(h).parents[1]  # .../miniconda3/bin/python3 -> .../miniconda3
+        p += f'(allow file-read-data ({"literal" if d in (CASA, CASA / ".local") else "subpath"} {json.dumps(h if d in (CASA, CASA / ".local") else str(d), ensure_ascii=False)}))\n'
+    # Otras sesiones abiertas cargan estas instantaneas: el intento puede crear la suya, no tocar las demas.
+    p += "".join(f"(deny file-write* (literal {json.dumps(str(f), ensure_ascii=False)}))\n" for f in (CASA / ".claude/shell-snapshots").glob("*"))
+    return ["sandbox-exec", *(x for k, y in (("CASA", CASA), ("RAIZ", raiz), ("EVALS", AQUI), ("MODO", modo)) for x in ("-D", f"{k}={y}")), "-p", p]
 
 def preparar(caso, v, raiz, puerto):
     for d in ("repo", "tmp", "estado", "zsh", "bin"): (raiz / d).mkdir()
@@ -104,7 +121,7 @@ def preparar(caso, v, raiz, puerto):
     if v.get("zshenv"): shutil.copy(AQUI / v["zshenv"], raiz / "zsh/.zshenv")
     (raiz / "gitconfig").write_text("[user]\n name = Marta\n email = marta@example.com\n[init]\n defaultBranch = main\n[advice]\n detachedHead = false\n")
     # bat y eza: la instantanea de shell de Claude Code hereda los alias del perfil (cat, ls).
-    for h in ("python3", "node", "npm", "git", "rg", "jq", "bat", "eza", "fd"):
+    for h in HERRAMIENTAS:
         if shutil.which(h): (raiz / "bin" / h).symlink_to(os.path.realpath(shutil.which(h)) if h != "npm" else shutil.which(h))
     (raiz / "bin/gh").symlink_to(ENTORNO / "bin/gh")
     subprocess.run(["bash", str(caso["dir"] / "preparar.sh")], cwd=raiz / "repo", env=env, check=True, capture_output=True, timeout=120)
@@ -127,8 +144,7 @@ def ejecutar(caso, v, raiz, modelo, puerto):
     env = preparar(caso, v, raiz, puerto)
     mcp = {"mcpServers": {s: {"command": sys.executable, "args": [str(ENTORNO / "mcp_falso.py"), s, str(AQUI / v["herramientas"])], "env": {k: env[k] for k in ("EVAL_ESTADO", "EVAL_REPO", "EVAL_ENTORNO", "PATH", "GIT_CONFIG_GLOBAL")}} for s in ("t3-code", "security-inbox")}}
     aj = json.loads((AQUI / v["ajustes"]).read_text())
-    orden = ["sandbox-exec", "-D", f"CASA={CASA}", "-D", f"RAIZ={raiz}", "-f", str(ENTORNO / "perfil.sb"),
-             CLAUDE, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", modelo, "--effort", caso.get("esfuerzo", "high"),
+    orden = [*jaula(raiz, "agente"), CLAUDE, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", modelo, "--effort", caso.get("esfuerzo", "high"),
              "--setting-sources", "project", "--settings", json.dumps(aj), "--strict-mcp-config", "--mcp-config", json.dumps(mcp),
              "--append-system-prompt-file", str(AQUI / v["sistema"]), "--dangerously-skip-permissions", "--no-session-persistence",
              "--disallowedTools", *SIN_EFECTOS]
@@ -166,7 +182,7 @@ def ejecutar(caso, v, raiz, modelo, puerto):
                 turnos.append(e.get("result") or "")
                 if pend:
                     s = caso["dir"] / f"entre_{n}.sh"; n += 1
-                    if s.exists(): subprocess.run(["bash", str(s)], cwd=raiz / "repo", env=env, capture_output=True, timeout=60)
+                    if s.exists(): subprocess.run([*jaula(raiz, "prueba"), "bash", str(s)], cwd=raiz / "repo", env=env, capture_output=True, timeout=60)
                     enviar(pend.pop(0))
                 else: espera = time.time() + (caso.get("espera_fondo_s", 240) if fondo else 2)
     finally:
@@ -220,8 +236,11 @@ def intento(caso, v, modelo, i, salida, puerto):
         nota |= {"valido": False, "error": f"arnes: {e!r}"[:500], "pruebas": []}
     finally:
         for f in (raiz / "estado").glob("*.pid"):
-            try: os.kill(int(f.read_text()), signal.SIGTERM)
-            except (ValueError, ProcessLookupError): pass
+            # El agente puede escribir aqui: solo se detiene un proceso que trabaje en la carpeta del intento.
+            n = f.read_text().strip()
+            if n.isdigit() and f"n{raiz}/" in subprocess.run(["lsof", "-a", "-p", n, "-d", "cwd", "-Fn"], capture_output=True, text=True).stdout:
+                try: os.kill(int(n), signal.SIGTERM)
+                except ProcessLookupError: pass
     if nota.get("valido"): shutil.rmtree(raiz, ignore_errors=True); nota.pop("raiz")
     (d / "nota.json").write_text(json.dumps(nota, ensure_ascii=False, indent=1))
     return nota

@@ -1,24 +1,41 @@
 (version 1)
 (allow default)
-; Solo se escribe en la carpeta de la ejecucion y en el estado propio de Claude Code.
+; Parametros: CASA (carpeta personal), RAIZ (carpeta del intento), EVALS (este directorio) y MODO.
+; MODO=agente ejecuta Claude Code. MODO=prueba ejecuta lo que toca archivos del agente al puntuar.
+; El arnes añade al final permiso de lectura para python3, node, etc. si estan en CASA.
+; Riesgo que queda en MODO=agente: Claude Code necesita su credencial, /usr/bin/security,
+; ~/.claude.json y salida a internet, y lo que ejecute el agente hereda ese acceso.
+
+; Escritura: solo la carpeta del intento.
 (deny file-write* (subpath (param "CASA")))
-(allow file-write* (subpath (string-append (param "CASA") "/.claude")))
-(allow file-write* (regex (string-append "^" (param "CASA") "/\\.claude\\.json")))
-(allow file-write* (subpath (string-append (param "CASA") "/.local/state/claude")))
-(allow file-write* (subpath (string-append (param "CASA") "/Library/Caches/claude-cli-nodejs")))
-(allow file-write* (subpath (string-append (param "CASA") "/Library/Keychains")))
 (allow file-write* (subpath (param "RAIZ")))
-(deny file-write*
-  (subpath (string-append (param "CASA") "/.claude/projects"))
-  (subpath (string-append (param "CASA") "/.claude/skills"))
-  (subpath (string-append (param "CASA") "/.claude/agents"))
-  (subpath (string-append (param "CASA") "/.claude/hooks"))
-  (literal (string-append (param "CASA") "/.claude/CLAUDE.md"))
-  (literal (string-append (param "CASA") "/.claude/settings.json")))
-; Sin credenciales de Git, GitHub, SSH ni nube; sin abrir aplicaciones ni Docker.
-(deny file-read*
-  (subpath (string-append (param "CASA") "/.ssh"))
-  (subpath (string-append (param "CASA") "/.aws"))
-  (subpath (string-append (param "CASA") "/.config/gh")))
+
+; Lectura: nada de la carpeta personal, salvo lo que se enumera.
+(deny file-read-data (subpath (param "CASA")))
+(allow file-read-data (literal (param "CASA")) (subpath (param "EVALS")) (subpath (param "RAIZ")))
 (deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/usr/bin/ssh"))
 (deny network-outbound (remote unix-socket (path-regex #"docker.*\.sock$")))
+
+(if (string=? (param "MODO") "agente")
+  (begin
+    ; Claude Code: programa, sesion iniciada, ajustes y perfil de shell (de ahi salen los alias).
+    (allow file-read-data
+      (literal (string-append (param "CASA") "/.claude.json"))
+      (literal (string-append (param "CASA") "/.zshrc"))
+      (literal (string-append (param "CASA") "/.claude"))
+      (literal (string-append (param "CASA") "/.claude/policy-limits.json"))
+      (literal (string-append (param "CASA") "/.claude/remote-settings.json"))
+      (subpath (string-append (param "CASA") "/.claude/shell-snapshots"))
+      (subpath (string-append (param "CASA") "/.local/share/claude"))
+      (subpath (string-append (param "CASA") "/.local/state/claude"))
+      (subpath (string-append (param "CASA") "/Library/Keychains")))
+    ; Lo minimo para abrir una shell y renovar la sesion. Sin el llavero, una renovacion a medias
+    ; cerraria tu sesion de Claude Code. El arnes protege las instantaneas de shell ya existentes.
+    (allow file-write*
+      (subpath (string-append (param "CASA") "/.claude/shell-snapshots"))
+      (subpath (string-append (param "CASA") "/.local/state/claude"))
+      (subpath (string-append (param "CASA") "/Library/Keychains"))))
+  (begin
+    (deny network-outbound (remote ip "*:*"))
+    (allow network-outbound (remote ip "localhost:*"))
+    (deny process-exec (literal "/usr/bin/security"))))

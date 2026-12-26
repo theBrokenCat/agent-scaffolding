@@ -42,8 +42,15 @@ otra idea, copia `candidata.toml` y cambia una sola cosa.
 ## Cómo se aísla cada intento
 
 Cada uno estrena carpeta temporal, repositorio, remoto local, `gh` y MCP simulados.
-No lee tu `CLAUDE.md`, tus ajustes ni tus credenciales de Git, SSH o nube, y no
-escribe fuera de su carpeta salvo en el estado interno de Claude Code. Sí hay red.
+[El perfil](entorno/perfil.sb) solo le deja escribir en su carpeta y en lo que Claude
+Code necesita para abrir una shell y mantener la sesión. De tu carpeta personal lee
+únicamente el programa, `~/.claude.json`, `~/.zshrc`, el llavero y las herramientas.
+
+`comprobar.py` ejecuta el código que dejó el agente con `c.ejecutar(...)`, dentro de
+una jaula más estrecha: sin internet ni llavero. No uses `subprocess` directamente.
+
+Queda un riesgo: durante el intento hay salida a internet y el agente hereda el
+acceso a la credencial de Claude Code. No metas en un caso texto que no hayas leído.
 
 El contrato se incrusta en un `CLAUDE.md` del directorio padre, porque Claude Code no
 resuelve importaciones externas sin una aprobación interactiva.
