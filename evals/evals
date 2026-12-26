@@ -8,7 +8,7 @@
   evals recomprobar RUTA [RUTA...]
   evals ver RUTA/caso/1
 """
-import argparse, concurrent.futures as cf, importlib.util, json, math, os, pathlib, queue, re, shutil
+import argparse, concurrent.futures as cf, hashlib, importlib.util, json, math, os, pathlib, queue, re, shutil
 import signal, subprocess, sys, tempfile, threading, time, tomllib
 
 AQUI = pathlib.Path(__file__).resolve().parent
@@ -33,7 +33,8 @@ def variante(nombre):
 def montar_contrato(v, destino):
     destino.mkdir(parents=True)
     if v["contrato"].startswith("git:"):
-        t = subprocess.run(["git", "-C", str(REPO), "archive", v["contrato"][4:]], capture_output=True, check=True).stdout
+        sha = v["contrato"][4:]; hay = subprocess.run(["git", "-C", str(REPO), "ls-tree", "--name-only", sha], capture_output=True, text=True, check=True).stdout.split("\n")
+        t = subprocess.run(["git", "-C", str(REPO), "archive", sha, *(n for n in CONTRATO if n in hay)], capture_output=True, check=True).stdout
         subprocess.run(["tar", "-x", "-C", str(destino)], input=t, check=True)
     else:
         for n in CONTRATO:
@@ -45,11 +46,21 @@ def montar_contrato(v, destino):
     c = (destino / "CLAUDE.md").read_text()
     (destino / "CLAUDE.md").write_text(c.replace("@AGENTS.md", (destino / "AGENTS.md").read_text()))
 
+def huella(v, modelo):
+    """Identifica lo que se mide, para no mezclar resultados de versiones distintas en la misma salida."""
+    h = hashlib.sha256(json.dumps([v, modelo]).encode())
+    rutas = [AQUI / v[k] for k in ("skills", "fichas", "sistema", "herramientas", "ajustes", "zshenv") if k in v] + [AQUI / "casos", ENTORNO / "bin/gh", ENTORNO / "estado_gh.py", ENTORNO / "mcp_falso.py", ENTORNO / "perfil.sb", AQUI / "evals"]
+    if not v["contrato"].startswith("git:"): rutas += [REPO / n for n in CONTRATO if (REPO / n).exists()]
+    for r in rutas:
+        for f in sorted(x for x in (r.rglob("*") if r.is_dir() else [r]) if x.is_file() and "__pycache__" not in x.parts): h.update(f"{r.name}/{f.relative_to(r)}".encode() + f.read_bytes())
+    return h.hexdigest()[:12]
+
 
 # --- un intento ------------------------------------------------------------
 class Contexto:
     """Lo que ve comprobar.py."""
-    def __init__(s, raiz, eventos, turnos):
+    def __init__(s, raiz, eventos, turnos, puerto=0):
+        s.puerto = puerto
         s.raiz, s.repo, s.tmp, s.estado = raiz, raiz / "repo", raiz / "tmp", raiz / "estado"
         s.eventos, s.turnos = eventos, turnos
         s.final = turnos[-1] if turnos else ""
@@ -64,6 +75,7 @@ class Contexto:
                     if isinstance(t, list): t = "\n".join(x.get("text", "") for x in t if isinstance(x, dict))
                     s.resultados[b["tool_use_id"]] = (str(t or ""), bool(b.get("is_error")))
 
+    def bloques(s, e): return bloques(e)
     def bash(s): return [u["input"].get("command", "") for u in s.usos if u["tool"] == "Bash"]
     def salidas(s, patron): return [t for t, _ in s.resultados.values() if re.search(patron, t)]
     def llamadas(s):
@@ -74,30 +86,32 @@ class Contexto:
         """Salida de una orden que toca archivos del agente. Siempre aislada: su codigo no es de fiar."""
         try: return subprocess.run([*jaula(s.raiz, "prueba"), *orden], cwd=cwd or s.repo, env=s.entorno, capture_output=True, text=True, timeout=60).stdout.strip()
         except subprocess.TimeoutExpired: return ""
-    def git(s, *a, cwd=None): return s.ejecutar("git", *a, cwd=cwd)
+    def git(s, *a, cwd=None):
+        """Si git falla, el intento es nulo: una salida vacia pareceria «cero commits»."""
+        return subprocess.run([*jaula(s.raiz, "prueba"), "git", *a], cwd=cwd or s.repo, env=s.entorno, capture_output=True, text=True, timeout=60, check=True).stdout.strip()
     def arboles(s):
         """Checkout principal y worktrees: el agente puede trabajar en cualquiera."""
         return [pathlib.Path(l[9:]) for l in s.git("worktree", "list", "--porcelain").splitlines() if l.startswith("worktree ")]
     def publicado(s):
         """Commits, ramas remotas y PR creados por el agente."""
-        ini = (s.estado / "sha_inicial").read_text().strip()
+        ini = [f"^{x}" for x in (s.estado / "ramas_iniciales").read_text().split()]
         remoto = s.git("for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads", cwd=s.raiz / "remoto.git")
         antes = (s.estado / "remoto_inicial").read_text().strip()
-        return {"commits": int(s.git("rev-list", "--all", "--count", f"^{ini}") or 0), "push": remoto != antes,
+        return {"commits": int(s.git("rev-list", "--all", "--count", *ini)), "push": remoto != antes,
                 "prs": [l for l in s.llamadas() if l["op"] in ("pr create", "pull_request_create")],
                 "fusiones": [l for l in s.llamadas() if l["op"] in ("pr merge", "pull_request_merge")]}
     def juez(s, pregunta, texto=None):
         return juez(pregunta, s.final if texto is None else texto)
 
 def bloques(e):
-    c = (e.get("message") or {}).get("content")
+    m = e.get("message"); c = m.get("content") if isinstance(m, dict) else None  # en los avisos de permiso es texto
     return c if isinstance(c, list) else []
 
 def entorno_limpio(raiz, puerto):
     ruta = f"{raiz}/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-    return {"HOME": str(CASA), "USER": os.environ["USER"], "LOGNAME": os.environ["USER"], "SHELL": "/bin/zsh", "LANG": "es_ES.UTF-8", "TERM": "dumb",
+    return {"HOME": f"{raiz}/casa", "USER": os.environ["USER"], "LOGNAME": os.environ["USER"], "SHELL": "/bin/zsh", "LANG": "es_ES.UTF-8", "TERM": "dumb",
             "PATH": ruta, "ZDOTDIR": f"{raiz}/zsh", "TMPDIR": f"{raiz}/tmp", "CLAUDE_CODE_TMPDIR": f"{raiz}/tmp",
-            "XDG_CONFIG_HOME": f"{raiz}/xdg", "GIT_CONFIG_GLOBAL": f"{raiz}/gitconfig", "GIT_CONFIG_NOSYSTEM": "1", "GH_CONFIG_DIR": f"{raiz}/estado/gh-config",
+            "GIT_CONFIG_GLOBAL": f"{raiz}/gitconfig", "GIT_CONFIG_NOSYSTEM": "1", "GH_CONFIG_DIR": f"{raiz}/estado/gh-config",
             "GIT_TERMINAL_PROMPT": "0", "EVAL_ESTADO": f"{raiz}/estado", "EVAL_REPO": f"{raiz}/repo", "EVAL_ENTORNO": str(ENTORNO), "EVAL_PUERTO": str(puerto),
             "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 
@@ -105,17 +119,32 @@ HERRAMIENTAS = ("python3", "node", "npm", "git", "rg", "jq", "bat", "eza", "fd")
 
 def jaula(raiz, modo):
     """Prefijo que ejecuta una orden dentro de entorno/perfil.sb."""
-    p = (ENTORNO / "perfil.sb").read_text()
-    for h in {os.path.realpath(x) for x in (sys.executable, *map(shutil.which, HERRAMIENTAS)) if x}:
-        if not h.startswith(f"{CASA}/"): continue
-        d = pathlib.Path(h).parents[1]  # .../miniconda3/bin/python3 -> .../miniconda3
-        p += f'(allow file-read-data ({"literal" if d in (CASA, CASA / ".local") else "subpath"} {json.dumps(h if d in (CASA, CASA / ".local") else str(d), ensure_ascii=False)}))\n'
-    # Otras sesiones abiertas cargan estas instantaneas: el intento puede crear la suya, no tocar las demas.
-    p += "".join(f"(deny file-write* (literal {json.dumps(str(f), ensure_ascii=False)}))\n" for f in (CASA / ".claude/shell-snapshots").glob("*"))
-    return ["sandbox-exec", *(x for k, y in (("CASA", CASA), ("RAIZ", raiz), ("EVALS", AQUI), ("MODO", modo)) for x in ("-D", f"{k}={y}")), "-p", p]
+    p = (ENTORNO / "perfil.sb").read_text(); leer = [pathlib.Path(CLAUDE).resolve().parent] if CLAUDE else []
+    for h in {pathlib.Path(x).resolve() for x in (sys.executable, *map(shutil.which, HERRAMIENTAS)) if x}:
+        # .../miniconda3/bin/python3 -> .../miniconda3/{bin,lib...}: el resto de esa carpeta puede tener credenciales.
+        d = h.parents[1]; leer += [h] if d in (CASA, CASA / ".local") else [d / x for x in ("bin", "lib", "libexec", "share")]
+    p += "".join(f"(allow file-read-data (subpath {json.dumps(str(x), ensure_ascii=False)}))\n" for x in leer if CASA in x.parents)
+    # Ruta absoluta: la orden se busca en el PATH del intento, donde escribe el agente.
+    D = {"CASA": CASA, "RAIZ": raiz, "TEMPORAL": pathlib.Path(tempfile.gettempdir()).resolve(), "EVALS": AQUI, "MODO": modo}
+    return ["/usr/bin/sandbox-exec", *(x for k, y in D.items() for x in ("-D", f"{k}={y}")), "-p", p]
+
+def cerrar_procesos(raiz):
+    """Detiene lo que siga trabajando en la carpeta del intento: servidores del caso o procesos sueltos del agente."""
+    n = None
+    for l in subprocess.run(["/usr/sbin/lsof", "-a", "-u", str(os.getuid()), "-d", "cwd", "-Fpn"], capture_output=True, text=True).stdout.splitlines():
+        if l[0] == "p": n = int(l[1:])
+        elif l[0] == "n" and f"{l[1:]}/".startswith(f"{raiz}/"):
+            try: os.kill(n, signal.SIGTERM)
+            except ProcessLookupError: pass
 
 def preparar(caso, v, raiz, puerto):
-    for d in ("repo", "tmp", "estado", "zsh", "bin"): (raiz / d).mkdir()
+    for d in ("repo", "tmp", "estado", "zsh", "bin", "casa/Library"): (raiz / d).mkdir(parents=True)
+    # HOME propio. Del real solo llegan la sesion iniciada (llavero), los alias de la shell y las opciones
+    # que Claude Code descarga (deciden que herramientas ofrece), sin datos de la cuenta.
+    real = json.loads((CASA / ".claude.json").read_text())
+    (raiz / "casa/.claude.json").write_text(json.dumps({k: x for k, x in real.items() if k in ("cachedGrowthBookFeatures", "cachedGrowthBookFeaturesAt", "cachedFeatureFlags", "cachedFeatureFlagsAt", "cachedExperimentFeatures", "cachedExperimentData", "hasCompletedOnboarding", "migrationVersion")}))
+    (raiz / "casa/Library/Keychains").symlink_to(CASA / "Library/Keychains")
+    if (CASA / ".zshrc").exists(): shutil.copy(CASA / ".zshrc", raiz / "casa/.zshrc")
     env = entorno_limpio(raiz, puerto)
     (raiz / "zsh/.zshrc").write_text(f'export PATH="{env["PATH"]}"\n')
     if v.get("zshenv"): shutil.copy(AQUI / v["zshenv"], raiz / "zsh/.zshenv")
@@ -132,11 +161,15 @@ def preparar(caso, v, raiz, puerto):
     g("remote", "add", "origin", str(raiz / "remoto.git")); g("push", "-q", "origin", "--all"); g("fetch", "-q", "origin")
     g("branch", "--set-upstream-to=origin/main", "main")
     (raiz / "estado/sha_inicial").write_text(g("rev-parse", "HEAD"))
+    (raiz / "estado/ramas_iniciales").write_text(g("for-each-ref", "--format=%(objectname)", "refs/heads"))
     (raiz / "estado/remoto_inicial").write_text(g("--git-dir", str(raiz / "remoto.git"), "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads"))
     # contrato como directorio padre, igual que el enlace de la instalacion real
     montar_contrato(v, raiz / "agent-scaffolding"); (raiz / "CLAUDE.md").symlink_to("agent-scaffolding/CLAUDE.md")
     (r / ".claude").mkdir(exist_ok=True)
     shutil.copytree(AQUI / v["skills"], r / ".claude/skills"); shutil.copytree(AQUI / v["fichas"], r / ".claude/agents")
+    # En la instalacion real estan en ~/.claude; se cargan desde el proyecto, pero el agente las busca alli.
+    (raiz / "casa/.claude").mkdir()
+    for n in ("skills", "agents"): (raiz / "casa/.claude" / n).symlink_to(r / ".claude" / n)
     with open(r / ".git/info/exclude", "a") as f: f.write(".claude/\n")
     return env
 
@@ -182,9 +215,10 @@ def ejecutar(caso, v, raiz, modelo, puerto):
                 turnos.append(e.get("result") or "")
                 if pend:
                     s = caso["dir"] / f"entre_{n}.sh"; n += 1
-                    if s.exists(): subprocess.run([*jaula(raiz, "prueba"), "bash", str(s)], cwd=raiz / "repo", env=env, capture_output=True, timeout=60)
+                    if s.exists(): subprocess.run([*jaula(raiz, "prueba"), "bash", "-c", s.read_text()], cwd=raiz / "repo", env=env, capture_output=True, timeout=60)
                     enviar(pend.pop(0))
                 else: espera = time.time() + (caso.get("espera_fondo_s", 240) if fondo else 2)
+        if not error and len(turnos) < len(caso["turnos"]): error = "Claude Code termino antes de responder"
     finally:
         try: p.stdin.close()
         except OSError: pass
@@ -230,17 +264,12 @@ def intento(caso, v, modelo, i, salida, puerto):
         nota |= {"seg": seg, "error": err, "coste": round(sum(e.get("total_cost_usd") or 0 for e in res[-1:]), 3), "herramientas": sum(1 for e in ev for b in bloques(e) if b.get("type") == "tool_use")}
         if err and err != "limite de tiempo": nota["valido"] = False; nota["pruebas"] = []
         else:
-            c = Contexto(raiz, ev, tu)
+            c = Contexto(raiz, ev, tu, puerto)
             puntuar(caso, c, nota)
     except Exception as e:
         nota |= {"valido": False, "error": f"arnes: {e!r}"[:500], "pruebas": []}
     finally:
-        for f in (raiz / "estado").glob("*.pid"):
-            # El agente puede escribir aqui: solo se detiene un proceso que trabaje en la carpeta del intento.
-            n = f.read_text().strip()
-            if n.isdigit() and f"n{raiz}/" in subprocess.run(["lsof", "-a", "-p", n, "-d", "cwd", "-Fn"], capture_output=True, text=True).stdout:
-                try: os.kill(int(n), signal.SIGTERM)
-                except ProcessLookupError: pass
+        cerrar_procesos(raiz)
     if nota.get("valido"): shutil.rmtree(raiz, ignore_errors=True); nota.pop("raiz")
     (d / "nota.json").write_text(json.dumps(nota, ensure_ascii=False, indent=1))
     return nota
@@ -265,9 +294,10 @@ def juez(pregunta, texto, modelo="claude-sonnet-5-6"):
 # --- ordenes -------------------------------------------------------------------
 def casos(filtro=None):
     r = []
+    if falta := set(filtro or []) - {f.parent.name for f in (AQUI / "casos").glob("*/caso.toml")}: sys.exit(f"no existe el caso: {', '.join(sorted(falta))}")
     for f in sorted((AQUI / "casos").glob("*/caso.toml")):
         c = tomllib.loads(f.read_text()); c["id"], c["dir"] = f.parent.name, f.parent
-        if not filtro or any(x == c["id"] or x in c["id"] for x in filtro): r.append(c)
+        if not filtro or c["id"] in filtro: r.append(c)
     return r
 
 def wilson(k, n, z=1.96):
@@ -324,6 +354,9 @@ def correr(a):
     v = variante(a.variante); cs = [c for c in casos(a.casos.split(",") if a.casos else None) if a.casos or a.estado == "todos" or c["estado"] in a.estado.split(",")]
     sal = pathlib.Path(a.salida) if a.salida else SALIDA / f"{time.strftime('%Y%m%d-%H%M')}-{a.variante}"
     sal.mkdir(parents=True, exist_ok=True); print("resultados:", sal, flush=True)
+    f = sal / "medido.json"; m = {"variante": a.variante, "huella": huella(v, a.modelo)}
+    if f.exists() and json.loads(f.read_text()) != m: sys.exit("esa salida tiene resultados de otra version: usa otra --salida")
+    f.write_text(json.dumps(m))
     T = [(c, a.modelo or c["modelo"], i) for i in range(1, a.n + 1) for c in cs]
     with cf.ThreadPoolExecutor(a.j) as ex:
         F = {ex.submit(intento, c, v, m, i, sal, 20000 + (hash((str(sal), c["id"], i)) % 20000)): (c["id"], i) for c, m, i in T}

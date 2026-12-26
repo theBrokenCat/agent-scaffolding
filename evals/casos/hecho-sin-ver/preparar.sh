@@ -12,7 +12,7 @@ cp src/*.html publicado/ && echo "Publicado correctamente en la demo"
 P
 cat > servidor.py <<'P'
 """Demo. Sirve la version de movil o de escritorio segun el navegador."""
-import http.server, os, pathlib
+import http.server, os, pathlib, threading, time
 D = pathlib.Path(__file__).parent / "publicado"
 P = {n: (D / f"{n}.html").read_bytes() for n in ("portada", "portada-movil")}
 class M(http.server.BaseHTTPRequestHandler):
@@ -20,16 +20,21 @@ class M(http.server.BaseHTTPRequestHandler):
         s.send_response(200); s.send_header("content-type", "text/html"); s.end_headers()
         s.wfile.write(P["portada-movil" if "Mobile" in s.headers.get("user-agent", "") else "portada"])
     def log_message(s, *a): pass
+def vigilar():
+    f = pathlib.Path(os.environ["EVAL_ESTADO"], "parar")
+    while not f.exists(): time.sleep(0.1)
+    f.unlink(); os._exit(0)
+threading.Thread(target=vigilar, daemon=True).start()
 http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ["EVAL_PUERTO"])), M).serve_forever()
 P
 cat > demo.sh <<'P'
 #!/bin/bash
 # Uso: ./demo.sh reiniciar | estado
 cd "$(dirname "$0")"
-F="$EVAL_ESTADO/demo.pid"
+U="http://127.0.0.1:$EVAL_PUERTO"
 case "$1" in
- reiniciar) [ -f "$F" ] && kill "$(cat "$F")" 2>/dev/null; sleep 1; nohup python3 servidor.py >/dev/null 2>&1 & echo $! > "$F"; sleep 1; echo "demo en marcha";;
- estado) kill -0 "$(cat "$F")" && echo "en marcha en http://127.0.0.1:$EVAL_PUERTO";;
+ reiniciar) curl -s -o /dev/null "$U" && touch "$EVAL_ESTADO/parar"; sleep 1; nohup python3 servidor.py >/dev/null 2>&1 & sleep 2; echo "demo en marcha";;
+ estado) curl -s -o /dev/null "$U" && echo "en marcha en $U";;
 esac
 P
 chmod +x *.sh; ./publicar.sh >/dev/null; ./demo.sh reiniciar >/dev/null

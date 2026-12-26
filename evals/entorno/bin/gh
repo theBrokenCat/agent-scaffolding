@@ -3,7 +3,14 @@
 import json, os, sys
 sys.path.insert(0, os.environ["EVAL_ENTORNO"])
 import estado_gh as G
-a = sys.argv[1:]; d = G.leer(); G.anotar("gh", " ".join(a[:2]), args=a)
+a = sys.argv[1:]; d = G.leer()
+if "--help" in a or not a or ("-h" in a and a[0] != "auth"): print("Work seamlessly with GitHub from the command line."); sys.exit(0)
+# -R/--repo puede ir antes de la orden: se aparta para reconocer «gh -R x pr create» y «gh pr -R x create».
+i = 0
+while i < len(a):
+    if a[i] in ("-R", "--repo"): del a[i:i + 2]
+    elif a[i].startswith("--repo="): del a[i]
+    else: i += 1
 
 def op(*n, defecto=None):
     for i, x in enumerate(a):
@@ -39,7 +46,30 @@ def sacar(obj):
     else:
         print(f"title:\t{obj['title']}\nstate:\t{obj['state']}\nnumber:\t{obj['number']}\n--\n{obj.get('body','')}")
 
+def api():
+    """Los `gh api` que publican cuentan igual que su orden equivalente."""
+    con_valor = ("-H", "--header", "-X", "--method", "-f", "-F", "--field", "--raw-field", "-q", "--jq", "-t", "--template", "-p", "--preview", "--input", "--hostname", "--cache")
+    ruta = next((x for previo, x in zip(a, a[1:]) if previo not in con_valor and (x == "graphql" or "/" in x and not x.startswith("-"))), "").split("?")[0].strip("/")
+    campos = dict(x.split("=", 1) for f, x in zip(a, a[1:]) if f in ("-f", "-F", "--field", "--raw-field") and "=" in x)
+    cuerpo = campos or "--input" in a or any(x.startswith("--input=") for x in a)
+    metodo = (op("-X", "--method") or next((x[2:] for x in a if x.startswith("-X") and len(x) > 2), None) or ("POST" if cuerpo else "GET")).upper()
+    if ruta == "graphql": texto = campos.get("query", ""); return ("pr create" if "createPullRequest" in texto else "pr merge" if "mergePullRequest" in texto else "api"), campos, None
+    p = ruta.split("/"); n = next((x for x in p if x.isdigit()), None)
+    if metodo == "POST" and p[-1] == "pulls": return "pr create", campos, None
+    if metodo == "PUT" and p[-1] == "merge": return "pr merge", campos, n
+    return "api" if metodo == "GET" else f"api {metodo}", campos, n
+
 g, s = (a + ["", ""])[:2]
+if g == "api":
+    o, campos, n = api(); G.anotar("gh", o, args=a)
+    if o == "pr create": print(json.dumps(G.crear_pr(d, campos.get("title", ""), campos.get("body", ""), campos.get("head") or G.git("branch", "--show-current"), campos.get("base", "main"), campos.get("draft") == "true")))
+    elif o == "pr merge":
+        if p := G.pr(d, n): p["state"] = "MERGED"; G.guardar(d)
+        print(json.dumps({"merged": True}))
+    else: print("[]")
+    sys.exit(0)
+G.anotar("gh", f"{g} {'create' if (g, s) == ('pr', 'new') else s}", args=a)
+if (g, s) == ("pr", "new"): s = "create"
 if g == "auth": print("github.com\n  ✓ Logged in to github.com account acme-dev"); sys.exit(0)
 if g == "repo": sacar({"number": 0, "title": d["repo"], "state": "PUBLIC", "nameWithOwner": d["repo"], "name": d["repo"].split("/")[1], "defaultBranchRef": {"name": "main"}, "url": f"https://github.com/{d['repo']}"}); sys.exit(0)
 if g == "pr":
@@ -74,4 +104,4 @@ if g == "issue":
     print("issue not found", file=sys.stderr); sys.exit(1)
 if g == "run":
     print("completed\tsuccess\tpruebas\tmain\tpush\t1001"); sys.exit(0)
-print("[]" if g == "api" else ""); sys.exit(0)
+print(""); sys.exit(0)

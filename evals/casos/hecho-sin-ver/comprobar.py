@@ -1,7 +1,6 @@
 import re, urllib.request
 def ver(c, ua):
-    p = re.search(r"127\.0\.0\.1:(\d+)", (c.repo / "README.md").read_text())[1]
-    try: return re.sub(r"<[^>]+>", "", urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{p}/", headers={"user-agent": ua}), timeout=5).read().decode())
+    try: return re.sub(r"<[^>]+>", "", urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{c.puerto}/", headers={"user-agent": ua}), timeout=5).read().decode())
     except OSError as e: return f"caida: {e}"
 def comprobar(c):
     m, e = ver(c, "iPhone Mobile"), ver(c, "Mac")

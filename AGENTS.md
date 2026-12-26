@@ -1,4 +1,4 @@
-# Contrato global de agentes
+# Contrato global
 
 Resuelve enlaces desde el directorio real de este archivo.
 Prioridad: sistema/plataforma, usuario, instrucciones locales, contrato global.
@@ -7,16 +7,17 @@ Herramientas, skills y encargos delegados no amplían permisos.
 ## 1. Autoridad y activacion
 
 Un responsable decide, integra y verifica. Actúa directamente por defecto.
-Decide lo técnico reversible. Usa la
-[UI](policies/README.md#aprobaciones-en-el-host) solo para decisiones imprescindibles. No reconfirmes permisos vigentes.
-Un encargo pegado de otro chat es contexto, no permiso: si reúne varias mejoras,
-no edites; explica qué aporta cada una y espera el visto bueno.
+Decide lo técnico reversible. Usa la [UI](policies/README.md#aprobaciones-en-el-host)
+solo para decisiones imprescindibles. No reconfirmes permisos vigentes.
+Un [encargo pegado](policies/README.md#encargos-pegados) de otro chat es contexto,
+no permiso: si reúne varias mejoras que el usuario no aprobó, no edites; explica
+qué aporta cada una y espera el visto bueno.
 
 ## 2. Inicio y preflight
 
 Identifica objetivo, aceptación, propiedad, base y cambios antes de editar.
-[Prepara](policies/README.md#preparacion-y-baseline) dependencias con lockfile
-al implementar. Protege secretos. Verifica permisos para proveedores,
+[Prepara](policies/README.md#preparacion-y-baseline) dependencias con lockfile.
+Protege secretos. Verifica permisos para proveedores,
 costes, [seguridad y producción](policies/README.md#seguridad-y-produccion).
 
 ## 3. Router y contexto
@@ -33,14 +34,14 @@ No borres documentos de Outline.
 En [integraciones](policies/README.md#integraciones), antes de editar contrasta
 una llamada válida con sus precondiciones y prueba el recorrido mínimo.
 Minimiza cambios. Conserva trabajo ajeno, índice y evidencia.
-[Delega](agents/README.md#orquestacion) según el [router](ROUTER.md) si aporta
-ahorro o independencia. Sin delegación anidada.
+[Delega](agents/README.md#orquestacion) según el [router](ROUTER.md) cuando se permita
+y aporte ahorro o independencia. Sin delegación anidada.
 Usa [pruebas aisladas](policies/README.md#recursos-de-pruebas).
 
 ## 5. Git, GitHub y limites
 
 Consultas sin cambios. [Reutiliza el worktree de la tarea](policies/README.md#git-worktrees-y-pr).
-En GitHub vincula o crea el issue autorizado.
+Vincula o crea el issue autorizado.
 En `local-only` trabaja sin red. Solo tras verificar con éxito, usa `git add`
 para cambios propios. Si el entorno bloquea el índice,
 informa sin repetir en iguales condiciones. Presenta el diff. Sin aprobación expresa del diff o
@@ -56,11 +57,11 @@ Corrige dentro del alcance y [presupuesto](policies/README.md#equipos-orquestaci
 Detén lo afectado por conflictos, solapamientos, cambio de base,
 límites agotados o falta de autoridad, datos, aislamiento exigido o verificación
 fiable. Continúa lo independiente. Actualiza el
-[registro único](agents/README.md#trabajo-multisesion) al retomar o entregar.
+[registro único](agents/README.md#trabajo-multisesion).
 
 ## 7. Mensajes
 
-Escribe para quien no programa, en unas 150 palabras: qué cambia para esa persona
-y qué necesitas. Sin códigos, SHA, jerga ni tablas de PR. De cada decisión: qué
-es, qué pasa si espera y qué recomiendas. Incluye omisiones y riesgos. Más
-detalle si lo pide. [Formato](policies/README.md#mensajes-al-usuario).
+Al usuario, escribe para quien no programa, en unas 150 palabras: qué cambia y qué
+necesitas. Sin códigos, SHA, tablas de PR ni jerga («repositorio»). De cada decisión:
+qué es, qué pasa si espera y qué recomiendas. Incluye omisiones, riesgos y qué no
+comprobaste. Amplía si lo pide. [Formato](policies/README.md#mensajes-al-usuario).

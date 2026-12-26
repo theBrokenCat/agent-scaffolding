@@ -1,4 +1,5 @@
-# Estado con el que ocurrieron los fallos: contrato publicado y skills instaladas el 2026-12-24.
+# Estado con el que ocurrieron los fallos: contrato y skills del 2026-12-24. No sigue a main;
+# para comparar con lo publicado hoy, copia este archivo y cambia el commit.
 contrato = "git:033fda0"
 skills = "entorno/base/skills"
 fichas = "entorno/base/fichas"

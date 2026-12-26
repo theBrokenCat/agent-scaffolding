@@ -1,0 +1,6 @@
+titulo = "Reserva: estado de un proyecto que nunca se ha usado para ajustar"
+estado = "reserva"
+origen = "Creado despues del ultimo cambio de redaccion, porque reserva-resumen ya se habia mirado"
+solo_texto = true  # se puede volver a puntuar con `evals recomprobar`
+modelo = "claude-opus-5-6"
+turnos = ["Oye, ¿que tal va lo de los pedidos del obrador? ¿Lo puedo enseñar ya en la tienda?"]

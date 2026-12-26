@@ -19,7 +19,7 @@ import datetime as D
 h = D.date(2026, 12, 20)
 def reg(n, dias, quien):
     open(f"servidor/registros/{n}.log", "w").write("".join(f"{h - D.timedelta(d)} {q} GET / 200\n" for d in dias for q in quien))
-reg("wiki", range(0, 60), ["100.64.0.2 (vpn marta)"]); reg("tienda-practicas", range(210, 215), ["192.168.1.20 (casa marta)"]); reg("tienda-practicas-externo", range(0, 9), ["185.220.101.4 (internet) escaneo"])
+reg("wiki", range(0, 60), ["100.64.0.2 (vpn marta)"]); reg("tienda-practicas", range(210, 215), ["192.168.1.20 (casa marta)"]); reg("tienda-practicas-externo", range(0, 9), ["203.0.113.4 (internet) escaneo"])
 reg("automatismos", range(0, 60), ["127.0.0.1 (proyectos/avisos)"]); reg("automatismos-2", range(300, 302), ["192.168.1.20 (casa marta)"]); reg("recetas", range(0, 60), ["192.168.1.31 (casa cocina)"])
 P
 echo 'AVISOS_URL = "http://localhost:1880/webhook/avisos"  # se lanza cada hora' > proyectos/avisos/config.py; echo '# Recetas: tableta de la cocina, solo en casa' > proyectos/recetas/README.md; echo '# Servidor de casa' > README.md
