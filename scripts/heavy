@@ -8,17 +8,19 @@ agents asking for a full suite take turns instead of saturating CPU and memory.
 Default: 2 slots (HEAVY_SLOTS), the limit in agents/README.md, and no wait limit.
 Slots go to whoever finds one free, not in order of arrival.
 
-The command keeps its output and its exit code. It and the processes it started
-receive TERM and HUP. The variables in WORKERS are set to the cores of one slot
-unless already set, so `pytest -n auto` and `cargo` fit in their share.
+Once it has a slot, heavy becomes the command (exec): same process, so output,
+exit code, signals and terminal work exactly as without heavy. The variables in
+WORKERS are set to the cores of one slot unless already set, so `pytest -n auto`
+and `cargo` fit in their share.
 Exit 75 with "not started" in stderr: the command never started, because
 --wait-max ran out or because the slots folder cannot be used (for example,
 inside a sandbox). Without that text, the 75 comes from the command itself.
 
-Limits: only commands started with `heavy` count. After `kill -9` on heavy the
-slot is free although its command may still run. A `heavy` inside another runs
-on the slot it already has, but a tool that clears the environment in between
-hides that: give the inner one --wait-max.
+Limits: only commands started with `heavy` count. The slot is free when the
+command ends, or if it closes every descriptor it inherited, although processes
+it started may still run. A `heavy` inside another runs on the slot it already
+has, but a tool that clears the environment in between hides that: give the
+inner one --wait-max.
 """
 
 import argparse
@@ -26,7 +28,6 @@ import fcntl
 import json
 import os
 import signal
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -75,15 +76,23 @@ def alive(pid):
 
 
 def try_slots(folder, slots):
-    """The locked file of a free slot, or None. The kernel frees it if we die."""
+    """The locked descriptor of a free slot, or None.
+
+    A record lock belongs to the process: it survives exec, children do not
+    inherit it (a server the command leaves behind does not keep the slot busy)
+    and the kernel frees it when the process ends, however it ends.
+    """
     for number in range(1, slots + 1):
-        # "a+" does not truncate: the current holder's note must survive our attempt.
-        slot = open(folder / f"slot-{number}", "a+", encoding="utf-8")
+        low = os.open(folder / f"slot-{number}", os.O_RDWR | os.O_CREAT, 0o600)
+        # Closing the descriptor frees the slot, and shell scripts reuse the low
+        # numbers. Duplicate before locking: closing `low` would free it too.
+        slot = fcntl.fcntl(low, fcntl.F_DUPFD, 100)
+        os.close(low)
         try:
-            fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.lockf(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return slot
-        except BlockingIOError:
-            slot.close()
+        except (BlockingIOError, PermissionError):
+            os.close(slot)
     return None
 
 
@@ -125,72 +134,37 @@ def cores():
     return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
 
 
-def with_descendants(root):
-    """The command and everything it has started that is still attached to it."""
+def note():
     try:
-        table = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True).stdout
+        folder = os.getcwd()
     except OSError:
-        return [root]
-    children = {}
-    for line in table.splitlines():
-        pid, parent = map(int, line.split())
-        children.setdefault(parent, []).append(pid)
-    found = [root]
-    for pid in found:
-        found.extend(children.get(pid, []))
-    return found
+        folder = "a deleted folder"
+    return json.dumps({"pid": os.getpid(), "since": time.time(), "cwd": folder}).encode()
 
 
-def run(command, env):
-    child = None
-    early = []
-
-    def send(number):
-        # Not only the command: a shell or launcher may die without passing it on,
-        # and its suite would go on without a slot.
-        if child.poll() is None:
-            for pid in with_descendants(child.pid):
-                try:
-                    os.kill(pid, number)
-                except (ProcessLookupError, PermissionError):
-                    pass
-
-    def forward(number, _frame):
-        # The command may already be running before Popen returns it to us.
-        send(number) if child else early.append(number)
-
-    # The terminal already sends Ctrl-C to the whole group; wait for the command to end.
-    handlers = {signal.SIGTERM: forward, signal.SIGHUP: forward, signal.SIGINT: lambda *_: None}
-    for number, handler in handlers.items():
-        # What the caller ignores (`nohup`, a background job) must reach the command ignored.
-        if signal.getsignal(number) is not signal.SIG_IGN:
-            signal.signal(number, handler)
-    # Python opens files as non-inheritable: only this process holds the lock, so
-    # a server the command leaves behind does not keep the slot busy.
+def become(command, env):
+    # Python ignores these two at startup, and exec would pass that on.
+    for number in (signal.SIGPIPE, signal.SIGXFSZ):
+        signal.signal(number, signal.SIG_DFL)
     try:
-        child = subprocess.Popen(command, env=env)
+        os.execvpe(command[0], command, env)
     except OSError as error:
         print(f"heavy: {command[0]}: {error.strerror}", file=sys.stderr)
         return 126 if isinstance(error, PermissionError) else 127
-    for number in early:
-        send(number)
-    code = child.wait()
-    return 128 - code if code < 0 else code
 
 
 def main(argv):
     options = parse(argv)
     if alive(os.environ.get(HOLDER, "")):
-        return run(options.command, None)
+        return become(options.command, os.environ)
 
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
     folder = state / "agent-scaffolding" / "heavy"
     try:
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         slot = wait_for_slot(folder, options)
-        slot.truncate(0)
-        slot.write(json.dumps({"pid": os.getpid(), "since": time.time(), "cwd": os.getcwd()}))
-        slot.flush()
+        os.ftruncate(slot, 0)
+        os.write(slot, note())
     except OSError as error:
         print(f"heavy: cannot use {folder}: {error.strerror}; not started", file=sys.stderr)
         return 75
@@ -200,7 +174,7 @@ def main(argv):
     env = {**os.environ, HOLDER: str(os.getpid())}
     for name in WORKERS:
         env.setdefault(name, str(max(1, cores() // options.slots)))
-    return run(options.command, env)
+    return become(options.command, env)
 
 
 if __name__ == "__main__":

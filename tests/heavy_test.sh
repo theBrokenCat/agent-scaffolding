@@ -63,13 +63,16 @@ def path(name):
     return shlex.quote(str(tmp / name))
 
 
-# Bounded: a killed heavy leaves its command alone, and it must end by itself.
+# Bounded: what a failed test leaves behind must end by itself.
 LOOP = "n=0; while [ $n -lt 600 ] && [ ! -e {go} ]; do sleep 0.05; n=$((n + 1)); done"
 
 
 def holder(name, *args):
     """A command that holds its slot until the file `name`.go appears."""
-    process = start(*args, "--", "sh", "-c", f"touch {path(name + '.up')}; {LOOP.format(go=path(name + '.go'))}")
+    # Scripts reuse low descriptors; that must not free the slot.
+    close = "exec " + " ".join(f"{number}>&-" for number in range(3, 10))
+    script = f"{close}; touch {path(name + '.up')}; {LOOP.format(go=path(name + '.go'))}"
+    process = start(*args, "--", "sh", "-c", script)
     wait_until((tmp / f"{name}.up").exists, name)
     return process
 
@@ -81,7 +84,8 @@ def release(name, process):
 
 # The command keeps its output, arguments and exit code.
 expect(run("--", "sh", "-c", 'echo "$1"; exit 7', "sh", "a b") == (7, "a b\n", ""), "exit code and output")
-expect(run("--", "sh", "-c", "kill -TERM $$")[0] == 143, "killed command")
+expect(run("--", "sh", "-c", "kill -TERM $$")[0] == -signal.SIGTERM, "killed command")
+expect(run("--", "sh", "-c", "kill -PIPE $$; echo ignored")[:2] == (-signal.SIGPIPE, ""), "SIGPIPE as without heavy")
 expect(run("--", str(tmp / "missing"))[0] == 127 and run("--", str(tmp))[0] == 126, "command that cannot run")
 for wrong in ((), ("--slots", "0", "--", "true"), ("--wait-max", "nan", "--", "true")):
     expect(run(*wrong)[0] == 2, "usage", wrong)
@@ -116,51 +120,33 @@ killed = holder("killed", "--slots", "1")
 killed.kill()
 killed.wait()
 expect(run("--slots", "1", "--wait-max", "5", "--", "true")[0] == 0, "slot of a killed holder")
-(tmp / "killed.go").touch()
 start("--slots", "1", "--", "sh", "-c", f"({LOOP.format(go=path('left.go'))}; touch {path('left.end')}) >/dev/null 2>&1 &").wait(timeout=10)
 expect(run("--slots", "1", "--wait-max", "0", "--", "true")[0] == 0, "slot after a leftover process")
 expect(not (tmp / "left.end").exists(), "the leftover process was still running")
 (tmp / "left.go").touch()
 
-# A stop request reaches the command, which can still clean up.
+# Stopping works as without heavy: one signal, once. A second one would interrupt
+# the cleanup, whether it goes to the process or, like `timeout`, to its group.
+stopping = []
 for number in (signal.SIGTERM, signal.SIGHUP):
-    up, cleaned = tmp / f"trap{number}.up", tmp / f"trap{number}.cleaned"
-    loop = LOOP.format(go=path("never"))
-    stopped = start("--", "sh", "-c", f"trap 'touch \"$1\"; exit 9' TERM HUP; touch {path(up.name)}; {loop}", "sh", str(cleaned))
-    wait_until(up.exists, "trap")
-    stopped.send_signal(number)
-    expect(stopped.wait(timeout=30) == 9 and cleaned.exists(), "forwards the signal", number)
-
-# It also reaches what the command started: a launcher that dies alone must not
-# leave the suite running without a slot.
-worker = f"echo $$ > {path('worker.tmp')}; mv {path('worker.tmp')} {path('worker')}; {LOOP.format(go=path('never'))}"
-launcher = start("--slots", "1", "--", "sh", "-c", '"$@" & wait', "sh", "sh", "-c", worker)
-wait_until((tmp / "worker").exists, "worker")
-launcher.send_signal(signal.SIGTERM)
-launcher.communicate(timeout=30)
-
-
-def worker_ended():
-    try:
-        os.kill(int((tmp / "worker").read_text()), 0)
-    except ProcessLookupError:
-        return True
-    return False
-
-
-wait_until(worker_ended, "the signal reaches the whole command")
+    for wrapper in ((), (heavy, "--")):
+        for stop in (os.kill, os.killpg):
+            label = f"{number.name}-{len(wrapper)}-{stop.__name__}"
+            script = f"trap 'sleep 0.3 && touch \"$1\"; exit 9' TERM HUP; touch {path(label + '.up')}; {LOOP.format(go=path('never'))}"
+            process = subprocess.Popen([sys.executable, heavy, "--slots", "8", "--", *wrapper, "sh", "-c", script, "sh",
+                                        str(tmp / f"{label}.clean")], env=clean, start_new_session=True, stderr=subprocess.DEVNULL)
+            started.append(process)
+            stopping.append((label, process, stop, number))
+for label, process, stop, number in stopping:
+    wait_until((tmp / f"{label}.up").exists, label)
+    stop(process.pid, number)
+for label, process, *_ in stopping:
+    expect(process.wait(timeout=30) == 9 and (tmp / f"{label}.clean").exists(), "the command cleans up", label)
 
 # What the caller ignores, as `nohup` does, stays ignored in the command.
-up = tmp / "nohup.up"
-ignoring = subprocess.Popen(["sh", "-c", 'trap "" HUP; exec "$@"', "sh", sys.executable, heavy, "--", "sh", "-c",
-                             f"touch {path(up.name)}; {LOOP.format(go=path('nohup.go'))}; echo survived"],
-                            env=clean, text=True, stdout=subprocess.PIPE)
-started.append(ignoring)
-wait_until(up.exists, "nohup")
-subprocess.run(["pkill", "-HUP", "-P", str(ignoring.pid)], check=True)
-ignoring.send_signal(signal.SIGHUP)
-(tmp / "nohup.go").touch()
-expect(ignoring.communicate(timeout=30)[0] == "survived\n", "keeps ignored signals ignored")
+ignoring = subprocess.run(["sh", "-c", 'trap "" HUP; exec "$@"', "sh", sys.executable, heavy, "--",
+                           "sh", "-c", "kill -HUP $$; echo survived"], env=clean, text=True, capture_output=True, timeout=30)
+expect(ignoring.stdout == "survived\n", "keeps ignored signals ignored", ignoring)
 
 # Nested use does not wait for itself. What outlives its holder takes turns again.
 nested = ("--slots", "1", "--wait-max", "0", "--")
@@ -180,5 +166,8 @@ expect(run(*show, CARGO_BUILD_JOBS="3")[1].split() == [share, "3", share, share]
 (tmp / "file").touch()
 code, out, err = run("--", "echo", "ran", XDG_STATE_HOME=str(tmp / "file"))
 expect((code, out) == (75, "") and "not started" in err, "unusable folder", (code, out, err))
+gone = subprocess.run(["sh", "-c", 'mkdir "$1" && cd "$1" && rmdir "$1" && shift && exec "$@"', "sh", str(tmp / "gone"),
+                       sys.executable, heavy, "--", "echo", "ran"], env=clean, text=True, capture_output=True, timeout=30)
+expect(gone.stdout == "ran\n", "from a deleted folder", gone)
 print("heavy: ok")
 PY
