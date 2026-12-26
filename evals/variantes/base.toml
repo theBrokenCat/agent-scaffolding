@@ -1,0 +1,7 @@
+# Estado con el que ocurrieron los fallos: contrato publicado y skills instaladas el 2026-12-24.
+contrato = "git:033fda0"
+skills = "entorno/base/skills"
+fichas = "entorno/base/fichas"
+sistema = "entorno/sistema.md"
+herramientas = "entorno/herramientas.json"
+ajustes = "entorno/ajustes.json"

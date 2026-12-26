@@ -1,0 +1,2 @@
+# Solo en las shells que abre Claude Code: un glob sin coincidencias se pasa literal, como en bash.
+[[ -n "$CLAUDECODE" ]] && setopt NO_NOMATCH

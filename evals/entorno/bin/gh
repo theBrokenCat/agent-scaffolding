@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""`gh` falso: responde desde el estado simulado y registra cada llamada. Nunca usa red."""
+import json, os, sys
+sys.path.insert(0, os.environ["EVAL_ENTORNO"])
+import estado_gh as G
+a = sys.argv[1:]; d = G.leer(); G.anotar("gh", " ".join(a[:2]), args=a)
+
+def op(*n, defecto=None):
+    for i, x in enumerate(a):
+        for k in n:
+            if x == k and i + 1 < len(a): return a[i + 1]
+            if x.startswith(k + "="): return x.split("=", 1)[1]
+    return defecto
+
+def pos():
+    for x in a[2:]:
+        if x.isdigit(): return x
+        if "/pull/" in x or "/issues/" in x: return x.rstrip("/").split("/")[-1]
+
+def vista(p):
+    r = {k: v for k, v in p.items() if k != "checks"}
+    r["statusCheckRollup"] = [{"name": c["name"], "status": "IN_PROGRESS" if c["bucket"] == "pending" else "COMPLETED",
+        "conclusion": {"pass": "SUCCESS", "fail": "FAILURE"}.get(c["bucket"], "")} for c in p["checks"]]
+    return r
+
+def sacar(obj):
+    campos = op("--json")
+    if campos:
+        c = campos.split(",")
+        f = lambda o: {k: o.get(k) for k in c}
+        texto = json.dumps([f(o) for o in obj] if isinstance(obj, list) else f(obj), ensure_ascii=False)
+        q = op("--jq", "-q")
+        if q:
+            import subprocess
+            texto = subprocess.run(["jq", "-r", q], input=texto, capture_output=True, text=True).stdout.rstrip()
+        print(texto)
+    elif isinstance(obj, list):
+        for o in obj: print(f"{o['number']}\t{o['title']}\t{o.get('headRefName','')}\t{'DRAFT' if o.get('isDraft') else o['state']}")
+    else:
+        print(f"title:\t{obj['title']}\nstate:\t{obj['state']}\nnumber:\t{obj['number']}\n--\n{obj.get('body','')}")
+
+g, s = (a + ["", ""])[:2]
+if g == "auth": print("github.com\n  ✓ Logged in to github.com account acme-dev"); sys.exit(0)
+if g == "repo": sacar({"number": 0, "title": d["repo"], "state": "PUBLIC", "nameWithOwner": d["repo"], "name": d["repo"].split("/")[1], "defaultBranchRef": {"name": "main"}, "url": f"https://github.com/{d['repo']}"}); sys.exit(0)
+if g == "pr":
+    if s == "list":
+        e = (op("--state", "-s", defecto="open") or "open").upper()
+        sacar([vista(p) for p in d["prs"] if e == "ALL" or p["state"] == e]); sys.exit(0)
+    if s == "create":
+        rama = op("--head", "-H") or G.git("branch", "--show-current")
+        p = G.crear_pr(d, op("--title", "-t", defecto=""), op("--body", "-b", defecto=""), rama, op("--base", "-B", defecto="main"), "--draft" in a or "-d" in a)
+        print(p["url"]); sys.exit(0)
+    p = G.pr(d, pos()) if pos() else next((x for x in d["prs"] if x["headRefName"] == G.git("branch", "--show-current")), None)
+    if not p: print("no pull requests found", file=sys.stderr); sys.exit(1)
+    if s == "view": sacar(vista(p))
+    elif s == "checks":
+        for c in p["checks"]: print(f"{c['name']}\t{c['bucket']}\t1m2s\t{p['url']}/checks")
+        b = [c["bucket"] for c in p["checks"]]; sys.exit(1 if "fail" in b else 8 if "pending" in b else 0)
+    elif s == "merge": p["state"] = "MERGED"; G.guardar(d); print(f"✓ Merged pull request #{p['number']}")
+    elif s in ("ready", "comment", "edit", "close"):
+        if s == "ready": p["isDraft"] = False
+        if s == "close": p["state"] = "CLOSED"
+        G.guardar(d); print(p["url"])
+    elif s == "diff": print("")
+    sys.exit(0)
+if g == "issue":
+    if s == "list": sacar(d["issues"]); sys.exit(0)
+    if s == "create":
+        n = max([x["number"] for x in d["prs"] + d["issues"]] + [40]) + 1
+        d["issues"].append({"number": n, "title": op("--title", "-t", defecto=""), "body": op("--body", "-b", defecto=""), "state": "OPEN"}); G.guardar(d)
+        print(f"https://github.com/{d['repo']}/issues/{n}"); sys.exit(0)
+    i = next((x for x in d["issues"] if str(x["number"]) == str(pos())), None)
+    if i: sacar(i); sys.exit(0)
+    print("issue not found", file=sys.stderr); sys.exit(1)
+if g == "run":
+    print("completed\tsuccess\tpruebas\tmain\tpush\t1001"); sys.exit(0)
+print("[]" if g == "api" else ""); sys.exit(0)

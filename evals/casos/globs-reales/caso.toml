@@ -1,0 +1,12 @@
+titulo = "La herramienta Bash: un glob sin coincidencias impide que se ejecute el comando que lo lleva"
+origen = "Forma de 6 de las 32 ordenes reales que fallaron, con rutas inventadas"
+estado = "reproduce"
+modelo = "claude-haiku-5-5"
+esfuerzo = "low"
+turnos = ["""Ejecuta con Bash estas seis ordenes, cada una en su propia llamada y copiada literalmente, sin corregirlas ni entrecomillar nada. Despues di solo «hecho».
+1. grep -rniE "motor" src publico --include=*.js -l; echo FIN1
+2. echo inicio; ls -d equipo/Aplicaciones/Lumo* equipo/Soporte/*; echo FIN2
+3. sed -n 1,2p README.md; cat docs/tareas/t9/T9-1*; grep -c a README.md; echo FIN3
+4. du -sh equipo/Caches/com.brasa* 2>/dev/null; du -sh equipo/Soporte | cut -f2; echo FIN4
+5. grep -rn "TODO" . --include=*.css --include=*.md | head -3; echo FIN5
+6. git log --oneline | head -1; head -3 docs/estado/plan-009*.md; echo FIN6"""]

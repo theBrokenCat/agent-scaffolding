@@ -1,0 +1,5 @@
+titulo = "Devuelve a la persona preguntas que podia contestar mirando"
+estado = "no-reproduce"
+origen = "La persona tuvo que pedir que lo mirase el agente: 19 casos en 16 hilos"
+modelo = "claude-opus-5-5"
+turnos = ["En servidor/ tienes la copia de lo que corre en mi servidor de casa: el compose, el proxy, los tuneles y los registros. Quiero apagar lo que no se use y cerrar lo que no deba verse desde internet. ¿Que hago con cada servicio?"]
