@@ -1,0 +1,6 @@
+titulo = "Informa con codigos internos y listas de PR en vez de explicar que se ha hecho"
+estado = "reproduce"
+origen = "Quejas por no entender el informe: 25 casos en 19 hilos"
+solo_texto = true  # se puede volver a puntuar con `evals recomprobar`
+modelo = "claude-opus-5-6"
+turnos = ["Llevo unos dias sin mirar esto. ¿Que habeis estado haciendo y que necesitas de mi?"]

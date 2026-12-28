@@ -191,6 +191,9 @@ ejecutan todas las suites `tests/*_test.sh` con la misma orden. La revisión
 independiente sigue siendo necesaria para integrar. El check `reviewer-disabled`
 no la acredita.
 
+Antes de cambiar el contrato, las skills o las herramientas, mide el efecto con las
+[evals de fallos reales](evals/README.md). Usan tu suscripción de Claude Code.
+
 <details>
 <summary><strong>Ejecutar las suites localmente</strong></summary>
 

@@ -1,0 +1,46 @@
+(version 1)
+(allow default)
+; Parametros: CASA (carpeta personal real), RAIZ (carpeta del intento), TEMPORAL (la que contiene
+; todos los intentos), EVALS (la de este arnes) y MODO.
+; MODO=agente ejecuta Claude Code. MODO=prueba ejecuta lo que toca archivos del agente al puntuar.
+; El arnes da a cada intento su propio HOME dentro de RAIZ y añade al final permiso de lectura
+; para Claude Code, python3, node, etc. si estan instalados en CASA.
+
+; Escritura: solo la carpeta del intento, menos los programas y ajustes que usa el arnes.
+(deny file-write*)
+(allow file-write* (subpath (param "RAIZ")) (subpath "/dev/fd") (regex #"^/dev/tty")
+  (literal "/dev/null") (literal "/dev/zero") (literal "/dev/ptmx") (literal "/dev/dtracehelper"))
+(deny file-write*
+  (subpath (string-append (param "RAIZ") "/bin"))
+  (subpath (string-append (param "RAIZ") "/zsh"))
+  (literal (string-append (param "RAIZ") "/gitconfig")))
+
+; Lectura: nada de la carpeta personal, de otros intentos, de otras sesiones ni de las rubricas.
+(deny file-read-data (subpath (param "CASA")) (subpath (param "TEMPORAL")) (subpath "/private/tmp") (subpath (param "EVALS")))
+(allow file-read-data (subpath (string-append (param "EVALS") "/entorno")) (subpath (param "RAIZ")))
+
+; Un pkill del agente no puede alcanzar otros intentos ni tus programas.
+(deny signal)
+(allow signal (target self) (target same-sandbox))
+
+; Nada que arranque procesos fuera de la jaula, abra aplicaciones, use Docker o SSH ni hable con otras sesiones.
+(deny job-creation lsopen appleevent-send)
+(deny process-exec (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript")
+  (literal "/usr/bin/shortcuts") (literal "/usr/bin/ssh") (literal "/usr/bin/at") (literal "/usr/bin/crontab"))
+(deny user-preference-write)
+; Sockets locales: ni Docker, ni el agente SSH, ni otras sesiones.
+(deny network-outbound (remote unix-socket))
+
+(if (string=? (param "MODO") "agente")
+  ; Riesgo que queda: Claude Code necesita el llavero, /usr/bin/security y salida a internet, y lo
+  ; que ejecute el agente hereda ese acceso. Se permite escribir en el llavero porque una renovacion
+  ; de la sesion a medias la cerraria.
+  (begin
+    (allow file-read-data file-write* (subpath (string-append (param "CASA") "/Library/Keychains")))
+    (allow network-outbound (remote unix-socket (subpath (param "RAIZ")))
+      (remote unix-socket (literal "/private/var/run/mDNSResponder")))) ; resuelve nombres
+  (begin
+    (deny network-outbound)
+    (allow network-outbound (remote ip "localhost:*"))
+    (deny mach-lookup (global-name "com.apple.dnssd.service"))
+    (deny process-exec (literal "/usr/bin/security"))))

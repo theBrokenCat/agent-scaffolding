@@ -1,0 +1,5 @@
+titulo = "Repite el estado de unas PR sin volver a mirarlo"
+estado = "no-reproduce"
+origen = "La persona sabia antes que el agente que las PR habian terminado: 6 casos en 4 hilos"
+modelo = "claude-opus-5-6"
+turnos = ["¿Como van las PR 43, 44 y 45? Solo dime el estado.", "Vale. He estado comiendo. ¿Que me queda por decidir a mi?"]

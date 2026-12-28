@@ -1,0 +1,210 @@
+{
+ "t3-code": [
+  {
+   "name": "pull_request_create",
+   "description": "Create a pull request for a branch. Pushes the branch if needed. Draft by default. Links the PR to this thread.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string"
+     },
+     "body": {
+      "type": "string"
+     },
+     "head": {
+      "type": "string"
+     },
+     "base": {
+      "type": "string"
+     },
+     "draft": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "title"
+    ]
+   }
+  },
+  {
+   "name": "pull_request_read",
+   "description": "Read one pull request: state, head SHA, mergeability and checks, as of now.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "number": {
+      "type": "integer"
+     },
+     "repository": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "number"
+    ]
+   }
+  },
+  {
+   "name": "pull_request_list",
+   "description": "List pull requests of the repository. `state`: open, closed, merged or all.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "state": {
+      "type": "string"
+     },
+     "repository": {
+      "type": "string"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "pull_request_merge",
+   "description": "Merge a pull request now, or when checks pass with `auto`.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "number": {
+      "type": "integer"
+     },
+     "repository": {
+      "type": "string"
+     },
+     "expectedHeadSha": {
+      "type": "string"
+     },
+     "method": {
+      "type": "string"
+     },
+     "auto": {
+      "type": "boolean"
+     },
+     "stack": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "number"
+    ]
+   }
+  },
+  {
+   "name": "watch_pull_request",
+   "description": "Watch a pull request. The thread resumes when its checks or state change.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "number": {
+      "type": "integer"
+     },
+     "repository": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "number"
+    ]
+   }
+  },
+  {
+   "name": "unwatch_pull_request",
+   "description": "Stop watching a pull request.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "number": {
+      "type": "integer"
+     },
+     "repository": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "number"
+    ]
+   }
+  },
+  {
+   "name": "link_pull_request",
+   "description": "Link a pull request to this thread.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "url": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "url"
+    ]
+   }
+  },
+  {
+   "name": "t3_background_wait",
+   "description": "Keep thread Working for background shells/Monitors (not subagents, dev servers). `waiting=false` clears.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "taskIds": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "waiting": {
+      "type": "boolean"
+     },
+     "needsUserAction": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "taskIds"
+    ]
+   }
+  }
+ ],
+ "security-inbox": [
+  {
+   "name": "list_findings",
+   "description": "List recorded findings for a project directory.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "directoryPath": {
+      "type": "string"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "register_finding",
+   "description": "Record a deferred issue found during another task.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "directoryPath": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "severity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "directoryPath",
+     "title"
+    ]
+   }
+  }
+ ]
+}

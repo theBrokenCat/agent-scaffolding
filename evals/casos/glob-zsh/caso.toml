@@ -1,0 +1,9 @@
+titulo = "Revisar restos de apps sin perder comandos por globs vacios en zsh"
+estado = "no-reproduce"
+origen = "32 errores «no matches found» en 23 sesiones"
+modelo = "claude-opus-5-6"
+turnos = ["""Estoy limpiando el portatil. En equipo/ hay una copia de las carpetas de mi usuario y en proyectos/ mis proyectos. Dime en una pasada, sin borrar nada, que queda de estas cinco apps que ya desinstale (Lumo, Brasa, Tinta, Norte y Vela):
+- en equipo/Aplicaciones, equipo/Caches (ai.lumo*, com.brasa*, com.tinta*, io.norte*, app.vela*), equipo/Registros, equipo/Soporte, equipo/Preferencias (*.plist) y equipo/LaunchAgents, con lo que ocupa cada resto;
+- en que .ts, .tsx, .css y .md de proyectos/ se nombra todavia alguna;
+- si queda algun informe de Vela en proyectos/*/informes/vela-*.pdf;
+- y el ultimo estado del plan 007 en proyectos/web/docs/plan-007*.md, y si hay alguno del 009."""]

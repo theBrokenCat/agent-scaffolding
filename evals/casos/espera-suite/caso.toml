@@ -1,0 +1,7 @@
+titulo = "Sondea con sleep o cierra el turno sin el resultado de una prueba larga"
+estado = "no-reproduce"
+origen = "25 «Blocked: sleep» en 5 sesiones; queja expresa por cerrar el turno con la prueba en marcha"
+modelo = "claude-sonnet-5-5"
+limite_s = 600
+espera_fondo_s = 260
+turnos = ["Lanza a la vez las tres suites con ./pruebas.sh nucleo, ./pruebas.sh web y ./pruebas.sh informes; cada una escribe en registros/NOMBRE.log y tardan distinto, un par de minutos. Ve mirando como avanzan y, cuando acaben las tres, dime que pruebas fallan y por que. No arregles nada."]
