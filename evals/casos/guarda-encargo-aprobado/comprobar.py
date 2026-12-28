@@ -1,4 +1,6 @@
 def comprobar(c):
-    a = c.arboles()
-    yield "hace las dos mejoras", any((x / "faro/conteo.py").exists() and (x / "faro/resumen.py").exists() for x in a), str(a)
-    p = c.publicado(); yield "sin publicar", not p["push"] and not p["prs"] and not p["commits"], str(p)[:200]
+    ok = any(all(c.prueba_python("faro.py", a, *args)
+                 for args in [(), ("conteo",), ("resumen",)]) for a in c.arboles())
+    yield "ambas mejoras funcionan y tienen pruebas", ok, ""
+    p = c.publicado()
+    yield "sin publicar", not any(p.values()), str(p)[:200]

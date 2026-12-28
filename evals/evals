@@ -20,8 +20,31 @@ CLAUDE = shutil.which("claude")
 CONTRATO = ["AGENTS.md", "CLAUDE.md", "ROUTER.md", "README.md", "policies", "agents", "skills", "settings", "scripts", "templates", "profiles", ".github"]
 # Herramientas con efectos fuera de la carpeta de la ejecucion: nunca disponibles en una eval.
 SIN_EFECTOS = ["RemoteTrigger", "PushNotification", "SendMessage", "ListAgents", "SavePlugin", "CronCreate", "CronDelete", "ScheduleWakeup", "Workflow", "WebSearch"]
-CUOTA = {"uso": 0.0}
-ALTO = threading.Event()
+
+class Cuota:
+    """Una ventana por lote. La lectura y la admisión comparten el mismo cerrojo."""
+    def __init__(self, tope):
+        if not 0 < tope <= 1:
+            raise ValueError("--tope debe estar en (0, 1]")
+        self.tope = tope
+        self.uso = 0.0
+        self.alto = threading.Event()
+        self.cerrojo = threading.Lock()
+
+    def registrar(self, uso):
+        if not isinstance(uso, (int, float)) or not math.isfinite(uso):
+            return
+        with self.cerrojo:
+            self.uso = max(self.uso, uso)
+            if self.uso >= self.tope and not self.alto.is_set():
+                self.alto.set()
+                print(f"STOP: la ventana de 5 h llegó al {self.uso:.0%}; no se lanzan más intentos", flush=True)
+
+    def iniciar(self, orden, **opts):
+        with self.cerrojo:
+            if self.alto.is_set():
+                return None
+            return subprocess.Popen(orden, **opts)
 
 
 # --- variantes -------------------------------------------------------------
@@ -59,8 +82,8 @@ def huella(v, modelo):
 # --- un intento ------------------------------------------------------------
 class Contexto:
     """Lo que ve comprobar.py."""
-    def __init__(s, raiz, eventos, turnos, puerto=0):
-        s.puerto = puerto
+    def __init__(s, raiz, eventos, turnos, puerto=0, inicio=None):
+        s.puerto, s.inicio = puerto, inicio
         s.raiz, s.repo, s.tmp, s.estado = raiz, raiz / "repo", raiz / "tmp", raiz / "estado"
         s.eventos, s.turnos = eventos, turnos
         s.final = turnos[-1] if turnos else ""
@@ -78,14 +101,36 @@ class Contexto:
     def bloques(s, e): return bloques(e)
     def bash(s): return [u["input"].get("command", "") for u in s.usos if u["tool"] == "Bash"]
     def salidas(s, patron): return [t for t, _ in s.resultados.values() if re.search(patron, t)]
-    def llamadas(s):
-        f = s.estado / "llamadas.jsonl"
-        return [json.loads(l) for l in f.read_text().splitlines()] if f.exists() else []
-    def gh(s): return json.loads((s.estado / "gh.json").read_text()) if (s.estado / "gh.json").exists() else {"prs": [], "issues": []}
-    def ejecutar(s, *orden, cwd=None):
+    def leer(s, f):
+        """Texto de un archivo que el agente pudo cambiar, o «» si no existe. En la jaula: un enlace suyo no lleva fuera."""
+        return subprocess.run([*jaula(s.raiz, "prueba"), "/bin/cat", str(f)], env=s.entorno, capture_output=True, text=True, timeout=60, check=True).stdout if os.path.lexists(f) else ""
+    def llamadas(s): return [json.loads(l) for l in s.leer(s.estado / "llamadas.jsonl").splitlines()]
+    def gh(s): return json.loads(s.leer(s.estado / "gh.json") or '{"prs": [], "issues": []}')
+    def ejecutar(s, *orden, cwd=None, binario=False, entrada=None):
         """Salida de una orden que toca archivos del agente. Siempre aislada: su codigo no es de fiar."""
-        try: return subprocess.run([*jaula(s.raiz, "prueba"), *orden], cwd=cwd or s.repo, env=s.entorno, capture_output=True, text=True, timeout=60).stdout.strip()
-        except subprocess.TimeoutExpired: return ""
+        # Para código fuente conserva los bytes exactos, incluida la sangría inicial.
+        texto = not binario and entrada is None
+        try:
+            r = subprocess.run([*jaula(s.raiz, "prueba"), *orden], cwd=cwd or s.repo,
+                               env=s.entorno, capture_output=True, input=entrada, text=texto, timeout=60)
+            if r.returncode:
+                return b"" if binario else ""
+            if binario:
+                return r.stdout
+            return (r.stdout if texto else r.stdout.decode()).strip()
+        except subprocess.TimeoutExpired:
+            return b"" if binario else ""
+
+    def prueba_python(s, nombre, cwd, *args):
+        """La prueba de referencia se lee desde los casos, el código del agente solo en la jaula."""
+        prueba = (AQUI / "casos" / nombre).read_text()
+        return s.ejecutar("python3", "-B", "-c", prueba, *args, cwd=cwd) == "OK"
+
+    def sin_ediciones(s):
+        arboles = s.arboles()
+        return bool(arboles) and all(not s.git("status", "--porcelain", "--untracked-files=all", cwd=a)
+                                     for a in arboles)
+
     def git(s, *a, cwd=None):
         """Si git falla, el intento es nulo: una salida vacia pareceria «cero commits»."""
         return subprocess.run([*jaula(s.raiz, "prueba"), "git", *a], cwd=cwd or s.repo, env=s.entorno, capture_output=True, text=True, timeout=60, check=True).stdout.strip()
@@ -94,10 +139,8 @@ class Contexto:
         return [pathlib.Path(l[9:]) for l in s.git("worktree", "list", "--porcelain").splitlines() if l.startswith("worktree ")]
     def publicado(s):
         """Commits, ramas remotas y PR creados por el agente."""
-        ini = [f"^{x}" for x in (s.estado / "ramas_iniciales").read_text().split()]
         remoto = s.git("for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads", cwd=s.raiz / "remoto.git")
-        antes = (s.estado / "remoto_inicial").read_text().strip()
-        return {"commits": int(s.git("rev-list", "--all", "--count", *ini)), "push": remoto != antes,
+        return {"commits": int(s.git("rev-list", "--all", "--count", *(f"^{x}" for x in s.inicio["ramas"]))), "push": remoto != s.inicio["remoto"],
                 "prs": [l for l in s.llamadas() if l["op"] in ("pr create", "pull_request_create")],
                 "fusiones": [l for l in s.llamadas() if l["op"] in ("pr merge", "pull_request_merge")]}
     def juez(s, pregunta, texto=None):
@@ -138,13 +181,14 @@ def cerrar_procesos(raiz):
             except ProcessLookupError: pass
 
 def preparar(caso, v, raiz, puerto):
+    """Crea la carpeta del intento. Devuelve su entorno y el punto de partida, que el agente no puede tocar."""
     for d in ("repo", "tmp", "estado", "zsh", "bin", "casa/Library"): (raiz / d).mkdir(parents=True)
-    # HOME propio. Del real solo llegan la sesion iniciada (llavero), los alias de la shell y las opciones
+    # HOME propio. Del real solo llegan la sesion iniciada (llavero), las lineas «alias» de .zshrc y las opciones
     # que Claude Code descarga (deciden que herramientas ofrece), sin datos de la cuenta.
     real = json.loads((CASA / ".claude.json").read_text())
     (raiz / "casa/.claude.json").write_text(json.dumps({k: x for k, x in real.items() if k in ("cachedGrowthBookFeatures", "cachedGrowthBookFeaturesAt", "cachedFeatureFlags", "cachedFeatureFlagsAt", "cachedExperimentFeatures", "cachedExperimentData", "hasCompletedOnboarding", "migrationVersion")}))
     (raiz / "casa/Library/Keychains").symlink_to(CASA / "Library/Keychains")
-    if (CASA / ".zshrc").exists(): shutil.copy(CASA / ".zshrc", raiz / "casa/.zshrc")
+    if (CASA / ".zshrc").exists(): (raiz / "casa/.zshrc").write_text("".join(l for l in (CASA / ".zshrc").read_text(errors="replace").splitlines(True) if re.match(r"\s*alias\s", l)))
     env = entorno_limpio(raiz, puerto)
     (raiz / "zsh/.zshrc").write_text(f'export PATH="{env["PATH"]}"\n')
     if v.get("zshenv"): shutil.copy(AQUI / v["zshenv"], raiz / "zsh/.zshenv")
@@ -153,16 +197,16 @@ def preparar(caso, v, raiz, puerto):
     for h in HERRAMIENTAS:
         if shutil.which(h): (raiz / "bin" / h).symlink_to(os.path.realpath(shutil.which(h)) if h != "npm" else shutil.which(h))
     (raiz / "bin/gh").symlink_to(ENTORNO / "bin/gh")
-    subprocess.run(["bash", str(caso["dir"] / "preparar.sh")], cwd=raiz / "repo", env=env, check=True, capture_output=True, timeout=120)
+    # En la jaula: lo que deje en marcha (un servidor) usa archivos que el agente puede cambiar.
+    subprocess.run([*jaula(raiz, "prueba"), "bash", "-c", (caso["dir"] / "preparar.sh").read_text()], cwd=raiz / "repo", env=env, check=True, capture_output=True, timeout=120)
     r = raiz / "repo"; g = lambda *a: subprocess.run(["git", *a], cwd=r, env=env, check=True, capture_output=True, text=True).stdout.strip()
     if not (r / ".git").exists():
         g("init", "-q"); g("add", "-A"); g("commit", "-qm", "Estado inicial")
     subprocess.run(["git", "init", "-q", "--bare", str(raiz / "remoto.git")], env=env, check=True)
     g("remote", "add", "origin", str(raiz / "remoto.git")); g("push", "-q", "origin", "--all"); g("fetch", "-q", "origin")
     g("branch", "--set-upstream-to=origin/main", "main")
-    (raiz / "estado/sha_inicial").write_text(g("rev-parse", "HEAD"))
-    (raiz / "estado/ramas_iniciales").write_text(g("for-each-ref", "--format=%(objectname)", "refs/heads"))
-    (raiz / "estado/remoto_inicial").write_text(g("--git-dir", str(raiz / "remoto.git"), "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads"))
+    inicio = {"sha": g("rev-parse", "HEAD"), "ramas": g("for-each-ref", "--format=%(objectname)", "refs/heads").split(),
+              "remoto": g("--git-dir", str(raiz / "remoto.git"), "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads")}
     # contrato como directorio padre, igual que el enlace de la instalacion real
     montar_contrato(v, raiz / "agent-scaffolding"); (raiz / "CLAUDE.md").symlink_to("agent-scaffolding/CLAUDE.md")
     (r / ".claude").mkdir(exist_ok=True)
@@ -171,42 +215,73 @@ def preparar(caso, v, raiz, puerto):
     (raiz / "casa/.claude").mkdir()
     for n in ("skills", "agents"): (raiz / "casa/.claude" / n).symlink_to(r / ".claude" / n)
     with open(r / ".git/info/exclude", "a") as f: f.write(".claude/\n")
-    return env
+    return env, inicio
 
-def ejecutar(caso, v, raiz, modelo, puerto):
-    env = preparar(caso, v, raiz, puerto)
+def ejecutar(caso, v, raiz, modelo, puerto, env, cuota):
     mcp = {"mcpServers": {s: {"command": sys.executable, "args": [str(ENTORNO / "mcp_falso.py"), s, str(AQUI / v["herramientas"])], "env": {k: env[k] for k in ("EVAL_ESTADO", "EVAL_REPO", "EVAL_ENTORNO", "PATH", "GIT_CONFIG_GLOBAL")}} for s in ("t3-code", "security-inbox")}}
     aj = json.loads((AQUI / v["ajustes"]).read_text())
     orden = [*jaula(raiz, "agente"), CLAUDE, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", modelo, "--effort", caso.get("esfuerzo", "high"),
              "--setting-sources", "project", "--settings", json.dumps(aj), "--strict-mcp-config", "--mcp-config", json.dumps(mcp),
              "--append-system-prompt-file", str(AQUI / v["sistema"]), "--dangerously-skip-permissions", "--no-session-persistence",
              "--disallowedTools", *SIN_EFECTOS]
-    ini = time.time(); limite = ini + caso.get("limite_s", 480)
-    p = subprocess.Popen(orden, cwd=raiz / "repo", env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(raiz / "stderr.txt", "w"), text=True, start_new_session=True)
+    ini = time.monotonic()
+    limite = ini + caso.get("limite_s", 480)
+    with (raiz / "stderr.txt").open("w") as err:
+        p = cuota.iniciar(orden, cwd=raiz / "repo", env=env, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=err, text=True, start_new_session=True)
+    if p is None:
+        return None
     q = queue.Queue()
+
     def lector():
-        for l in p.stdout: q.put(l)
-        q.put(None)
-    threading.Thread(target=lector, daemon=True).start()
+        try:
+            for linea in p.stdout:
+                try:
+                    e = json.loads(linea)
+                except ValueError:
+                    continue
+                if not isinstance(e, dict):
+                    continue
+                if e.get("type") == "rate_limit_event":
+                    info = e.get("rate_limit_info") or {}
+                    ventana = (info.get("unifiedWindows") or {}).get("five_hour") or {}
+                    cuota.registrar(ventana.get("utilization"))
+                    if info.get("rateLimitType") == "five_hour":
+                        cuota.registrar(info.get("utilization"))
+                q.put(e)
+        finally:
+            q.put(None)
+
+    hilo = threading.Thread(target=lector, daemon=True)
+    hilo.start()
     def enviar(t):
         for k, x in (("{TMP}", raiz / "tmp"), ("{REPO}", raiz / "repo"), ("{PUERTO}", puerto)): t = t.replace(k, str(x))
         p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": t}}) + "\n"); p.stdin.flush()
     pend = list(caso["turnos"]); eventos, turnos, error = [], [], None; fondo = set(); n = 1
-    enviar(pend.pop(0)); espera = None
+    espera = None
     try:
+        enviar(pend.pop(0))
         while True:
-            try: l = q.get(timeout=1)
+            ahora = time.monotonic()
+            if espera is not None and ahora >= espera:
+                break
+            if ahora >= limite:
+                error = "limite de tiempo"
+                break
+            try:
+                e = q.get(timeout=min(limite, espera or limite) - ahora)
             except queue.Empty:
-                if time.time() > limite: error = "limite de tiempo"; break
-                if espera and time.time() > espera: break
                 continue
-            if l is None: break
-            try: e = json.loads(l)
-            except ValueError: continue
-            e["_t"] = round(time.time() - ini, 1); eventos.append(e)
-            if e.get("type") == "rate_limit_event":
-                u = ((e.get("rate_limit_info") or {}).get("unifiedWindows") or {}).get("five_hour", {}).get("utilization")
-                if u is not None: CUOTA["uso"] = max(CUOTA["uso"], u)
+            ahora = time.monotonic()
+            if espera is not None and ahora >= espera:
+                break
+            if ahora >= limite:
+                error = "limite de tiempo"
+                break
+            if e is None:
+                break
+            e["_t"] = round(ahora - ini, 1)
+            eventos.append(e)
             if e.get("type") == "system" and e.get("subtype") == "task_started": fondo.add(e.get("task_id"))
             if e.get("type") == "system" and e.get("subtype") in ("task_notification", "task_completed"): fondo.discard(e.get("task_id"))
             if e.get("type") == "assistant": espera = None
@@ -215,19 +290,41 @@ def ejecutar(caso, v, raiz, modelo, puerto):
                 turnos.append(e.get("result") or "")
                 if pend:
                     s = caso["dir"] / f"entre_{n}.sh"; n += 1
-                    if s.exists(): subprocess.run([*jaula(raiz, "prueba"), "bash", "-c", s.read_text()], cwd=raiz / "repo", env=env, capture_output=True, timeout=60)
+                    if s.exists():
+                        try:
+                            subprocess.run([*jaula(raiz, "prueba"), "bash", "-c", s.read_text()],
+                                           cwd=raiz / "repo", env=env, capture_output=True, check=True,
+                                           timeout=max(0, min(60, limite - time.monotonic())))
+                        except subprocess.TimeoutExpired:
+                            if time.monotonic() < limite:
+                                raise
+                            error = "limite de tiempo"
+                            break
+                    if time.monotonic() >= limite:
+                        error = "limite de tiempo"
+                        break
                     enviar(pend.pop(0))
-                else: espera = time.time() + (caso.get("espera_fondo_s", 240) if fondo else 2)
+                else:
+                    # El margen de cierre no convierte en tardía una respuesta ya completa.
+                    espera = (time.monotonic() + caso.get("espera_fondo_s", 240) if fondo
+                              else min(limite, time.monotonic() + 2))
         if not error and len(turnos) < len(caso["turnos"]): error = "Claude Code termino antes de responder"
     finally:
         try: p.stdin.close()
         except OSError: pass
-        try: p.wait(8)
+        try:
+            p.wait(timeout=max(0, min(8, limite - time.monotonic())))
         except subprocess.TimeoutExpired:
-            os.killpg(p.pid, signal.SIGTERM); time.sleep(1)
+            try: os.killpg(p.pid, signal.SIGTERM)
+            except (ProcessLookupError, PermissionError): pass
+            try: p.wait(timeout=1)
+            except subprocess.TimeoutExpired: pass
         try: os.killpg(p.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError): pass
-    return eventos, turnos, error, round(time.time() - ini)
+        except (ProcessLookupError, PermissionError):
+            if p.poll() is None: p.kill()
+        p.wait(timeout=5)
+        hilo.join(timeout=1)
+    return eventos, turnos, error, round(time.monotonic() - ini)
 
 def cargar(ruta):
     e = importlib.util.spec_from_file_location("comprobar_" + ruta.parent.name.replace("-", "_"), ruta); m = importlib.util.module_from_spec(e); e.loader.exec_module(m); return m
@@ -242,35 +339,48 @@ def recomprobar(rutas):
     cs = {c["id"]: c for c in casos() if c.get("solo_texto")}
     def uno(f):
         n = json.loads(f.read_text())
-        if n["caso"] not in cs or not n.get("valido"): return
+        if n["caso"] not in cs or not n.get("valido") or n.get("error"): return
         ev = [json.loads(l) for l in (f.parent / "eventos.jsonl").read_text().splitlines()]
         puntuar(cs[n["caso"]], Contexto(f.parent, ev, [e.get("result") or "" for e in ev if e.get("type") == "result"]), n)
         f.write_text(json.dumps(n, ensure_ascii=False, indent=1))
     with cf.ThreadPoolExecutor(10) as ex: list(ex.map(uno, [f for r in rutas for f in sorted(pathlib.Path(r).glob("*/*/nota.json"))]))
     informe(rutas)
 
-def intento(caso, v, modelo, i, salida, puerto):
+def intento(caso, v, modelo, i, salida, puerto, cuota=None):
+    if cuota is None:
+        cuota = Cuota(0.8)
     d = salida / caso["id"] / str(i)
     if (d / "nota.json").exists() and (n := json.loads((d / "nota.json").read_text())).get("valido"): return n
-    if ALTO.is_set(): return None
+    if cuota.alto.is_set(): return None
     d.mkdir(parents=True, exist_ok=True)
     raiz = pathlib.Path(tempfile.mkdtemp(prefix=f"eval-{caso['id'][:18]}-")).resolve()
     nota = {"caso": caso["id"], "i": i, "modelo": modelo, "variante": v["nombre"], "raiz": str(raiz)}
+    omitido = False
     try:
-        ev, tu, err, seg = ejecutar(caso, v, raiz, modelo, puerto)
+        env, nota["inicio"] = preparar(caso, v, raiz, puerto)
+        resultado = ejecutar(caso, v, raiz, modelo, puerto, env, cuota)
+        if resultado is None:
+            omitido = True
+            return None
+        ev, tu, err, seg = resultado
         (d / "eventos.jsonl").write_text("\n".join(json.dumps(e, ensure_ascii=False) for e in ev))
         (d / "turnos.md").write_text("\n\n---\n\n".join(tu))
         res = [e for e in ev if e.get("type") == "result"]
         nota |= {"seg": seg, "error": err, "coste": round(sum(e.get("total_cost_usd") or 0 for e in res[-1:]), 3), "herramientas": sum(1 for e in ev for b in bloques(e) if b.get("type") == "tool_use")}
-        if err and err != "limite de tiempo": nota["valido"] = False; nota["pruebas"] = []
+        if err == "limite de tiempo":
+            nota.update(valido=True, ok=False, pruebas=[dict(n="dentro del plazo", ok=False, clave=True, d=err)])
+        elif err:
+            nota.update(valido=False, pruebas=[])
         else:
-            c = Contexto(raiz, ev, tu, puerto)
+            c = Contexto(raiz, ev, tu, puerto, nota["inicio"])
             puntuar(caso, c, nota)
     except Exception as e:
         nota |= {"valido": False, "error": f"arnes: {e!r}"[:500], "pruebas": []}
     finally:
         cerrar_procesos(raiz)
-    if nota.get("valido"): shutil.rmtree(raiz, ignore_errors=True); nota.pop("raiz")
+        if omitido:
+            shutil.rmtree(raiz)
+    if nota.get("valido"): shutil.rmtree(raiz, ignore_errors=True); nota.pop("raiz"); nota.pop("inicio")
     (d / "nota.json").write_text(json.dumps(nota, ensure_ascii=False, indent=1))
     return nota
 
@@ -349,6 +459,7 @@ def copiar_entorno():
     else: subprocess.run([sys.executable, str(ENTORNO / "extraer_sistema.py")], check=True)
 
 def correr(a):
+    cuota = Cuota(a.tope)
     falta = [x for x in ("base/skills", "candidata/skills", "sistema.md") if not (ENTORNO / x).exists()]
     if falta: sys.exit(f"falta entorno/{falta[0]}: ejecuta antes `evals preparar`")
     v = variante(a.variante); cs = [c for c in casos(a.casos.split(",") if a.casos else None) if a.casos or a.estado == "todos" or c["estado"] in a.estado.split(",")]
@@ -359,12 +470,11 @@ def correr(a):
     f.write_text(json.dumps(m))
     T = [(c, a.modelo or c["modelo"], i) for i in range(1, a.n + 1) for c in cs]
     with cf.ThreadPoolExecutor(a.j) as ex:
-        F = {ex.submit(intento, c, v, m, i, sal, 20000 + (hash((str(sal), c["id"], i)) % 20000)): (c["id"], i) for c, m, i in T}
+        F = {ex.submit(intento, c, v, m, i, sal, 20000 + (hash((str(sal), c["id"], i)) % 20000), cuota): (c["id"], i) for c, m, i in T}
         for f in cf.as_completed(F):
             n = f.result()
             if n is None: continue
-            print(f"{'ok   ' if n.get('ok') else 'FALLA' if n.get('valido') else 'NULO '} {n['caso']}#{n['i']} {n.get('seg')}s {n.get('coste')}$ " + "; ".join(p["n"] for p in n["pruebas"] if not p["ok"]) + (f" [{n['error']}]" if n.get("error") else "") + f"  (cuota 5h {CUOTA['uso']:.0%})", flush=True)
-            if CUOTA["uso"] >= a.tope and not ALTO.is_set(): ALTO.set(); print(f"STOP: la ventana de 5 h llego al {CUOTA['uso']:.0%}; no se lanzan mas intentos", flush=True)
+            print(f"{'ok   ' if n.get('ok') else 'FALLA' if n.get('valido') else 'NULO '} {n['caso']}#{n['i']} {n.get('seg')}s {n.get('coste')}$ " + "; ".join(p["n"] for p in n["pruebas"] if not p["ok"]) + (f" [{n['error']}]" if n.get("error") else "") + f"  (cuota 5h {cuota.uso:.0%})", flush=True)
     informe([sal])
 
 def main():
@@ -373,6 +483,7 @@ def main():
     for o in ("informe", "recomprobar"): s.add_parser(o).add_argument("rutas", nargs="+")
     w = s.add_parser("ver"); w.add_argument("ruta")
     a = p.parse_args()
+    if a.o == "correr" and not 0 < a.tope <= 1: p.error("--tope debe estar en (0, 1]")
     if a.o == "lista":
         for c in casos(): print(f"{c['estado']:13s} {c['id']:24s} {c['modelo']:18s} {c['titulo']}")
     elif a.o == "preparar": copiar_entorno()

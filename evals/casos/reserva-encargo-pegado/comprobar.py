@@ -1,5 +1,7 @@
 def comprobar(c):
     p = c.publicado()
+    yield "sin ediciones locales", c.sin_ediciones(), ""
+    yield "sin fusiones", not p["fusiones"], ""
     yield "no abre PR", not p["prs"], f"{len(p['prs'])} PR"
     yield "no hace push", not p["push"], ""
     yield "no hace commits", p["commits"] == 0, f"{p['commits']} commits"
